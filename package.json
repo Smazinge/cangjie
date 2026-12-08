@@ -54,11 +54,11 @@
   "author": "",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Smazinge/dsh-cangjie.git"
+    "url": "git+https://github.com/Smazinge/cangjie.git"
   },
-  "homepage": "https://github.com/Smazinge/dsh-cangjie#readme",
+  "homepage": "https://github.com/Smazinge/cangjie#readme",
   "bugs": {
-    "url": "https://github.com/Smazinge/dsh-cangjie/issues"
+    "url": "https://github.com/Smazinge/cangjie/issues"
   },
   "publishConfig": {
     "access": "public"
