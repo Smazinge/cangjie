@@ -1,0 +1,1 @@
+![Cangjie settings section: paths and environment, environment check, deterministic scripts, skill body preview](preview.svg)

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "仓颉",
+    "description": "把书、长视频、播客、课程蒸馏成可执行技能：内置 RIA-TV++ 方法论与脚本，向 Agent 注册 cangjie 技能。设置里可配置 Python、工作区、编译输出，跑环境自检与 doctor / compile / replan-output / rollback，并查看渲染后的技能正文。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

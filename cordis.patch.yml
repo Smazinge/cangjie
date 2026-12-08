@@ -1,0 +1,7 @@
+# dsh-cangjie bundle patch.
+# 安装本 bundle 后自动挂载「仓颉拆书」行。
+# 插件设置不放在行配置里，而是统一存 <DSH_HOME>/cangjie/settings.json：
+# 面板与 agent 工具读写的都是同一份文件，避免行配置与文件两份真源互相覆盖。
+- insert:
+    - id: dsh-cangjie
+      name: 'dsh-cangjie'

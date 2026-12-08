@@ -1,0 +1,23 @@
+# 依赖与构建产物
+node_modules/
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
+
+# 运行数据与本机配置（含凭据，绝不能提交）
+.dsh/
+secrets.json
+settings.json
+
+# 上游同步备份
+assets/.backup-*/
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 临时目录
+.tmp-*/
+tmp/

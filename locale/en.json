@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Cangjie",
+    "description": "Distill books, long videos, podcasts, and courses into executable skills. Bundles the RIA-TV++ methodology and deterministic scripts, registers the cangjie skill for agents, and adds a settings section for Python, distillation workspace, compile output, an environment check, and doctor / compile / replan-output / rollback runs, plus a preview of the rendered skill body.",
+    "detail": "docs/DETAIL.md"
+  }
+}
