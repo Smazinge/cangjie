@@ -8,10 +8,12 @@
 
 1. **技能可用**：会话技能目录里出现 `cangjie`。说「拆《XX》」「把这本/这个视频蒸馏成 skill」
    即触发；模型用 `skill` 工具装载后，拿到的正文里方法论、脚本、工作区路径都已渲染成本机绝对路径。
-2. **设置面板**：设置 →「仓颉」，含四块
+2. **设置面板**：设置 →「仓颉」，含五块
    - **路径与环境**：Python 可执行文件、工作区、编译输出根、脚本超时；保存即写入
      `<DSH_HOME>/cangjie/settings.json` 并重新渲染技能正文。
    - **环境自检**：一键跑内置 `doctor`，逐项显示内置资源、Python、PyYAML 是否就绪。
+   - **转写环境**：逐项探测 faster-whisper / ffmpeg / ffprobe / whisper 模型，「一键配置」
+     只补缺的那几样，进度与失败原因就地显示。
    - **确定性脚本**：`doctor` / `replan-output` / `compile`，输出含退出码、stdout、stderr 原文。
    - **技能正文**：显示渲染文件路径、大小、行数与开头预览，可手动重新渲染。
 3. **同名工具**：`cangjie_settings`、`cangjie_script`，让对话里也能读改设置、跑脚本。
@@ -31,22 +33,31 @@
 | 渲染后的技能正文 | `<DSH_HOME>/cangjie/skill/cangjie.md` |
 | 内置方法论 / 脚本 | 插件包 `assets/cangjie/`（只读看待） |
 | 产物 | 设置里的「工作区」，默认 `<DSH_HOME>/cangjie/workspace` |
+| 转写运行时 | 设置里的「运行时目录」，默认 `<DSH_HOME>/cangjie/runtime` |
 
 `DSH_CANGJIE_HOME` 可整体覆盖插件数据根目录（测试与多实例用）。
 
-## 转写的运行时位置
+## 转写环境（一个按钮装好）
 
-音视频转写不依赖任何外部产品目录，只要求一个可访问的「运行时目录」（安装时确定；换机器或换盘时用环境变量覆盖）：
+音视频转写要三样东西：Python 里的 `faster-whisper`、`ffmpeg`/`ffprobe`、whisper 模型。
+设置面板的「转写环境」卡片先逐项探测，点「一键配置」按顺序补齐缺的部分，装进设置里的
+**运行时目录**（默认 `<DSH_HOME>/cangjie/runtime`）：
 
-| 内容 | 约定 |
-|---|---|
-| Python 3.10+（含 faster-whisper） | 由目标技能 `distill.target.json` 的 `transcribe.python` 指定 |
-| whisper 模型 | 环境变量 `CANGJIE_WHISPER_MODELS` 指向模型根目录 |
-| ffmpeg / ffprobe | 环境变量 `CANGJIE_FFMPEG` 指向 ffmpeg；缺省时按 PATH 查找 |
+| 步骤 | 做什么 | 什么时候跳过 |
+|---|---|---|
+| Python | 用设置里的解释器跑一次版本探测 | 不可用就中止，并保留报错原文 |
+| faster-whisper | `python -m pip install -U faster-whisper` | 已经能 import |
+| ffmpeg / ffprobe | 下载官方 Windows 构建（gyan.dev，失败退回 BtbN），解包取出两个 exe | ffmpeg 已存在 |
+| whisper 模型 | 用 `huggingface_hub` 拉 `Systran/faster-whisper-<model>` | 模型目录里已有 `model.bin` |
 
-没有配置环境变量时，插件按安装时的默认运行时目录取模型与 ffmpeg；两者都可用环境变量覆盖，不写死在某台机器上。
-
-ffprobe 是可选项：缺了会退回用 ffmpeg 解析时长，不影响转写。
+- 模型在「下载哪个模型」里选；下载源默认 `hf-mirror.com`，「模型下载源」可改成
+  `https://huggingface.co` 或自建镜像。
+- ffmpeg 下载慢时，「ffmpeg 下载源」可以填自己的 zip 地址。
+- 机器上已经有一套运行时的，把「运行时目录」和 Python 指过去就行，已就绪的项全部跳过，不会重下。
+- ffprobe 可选：缺了退回用 ffmpeg 解析时长，不影响转写。
+- 环境变量优先于设置：`CANGJIE_RUNTIME`、`CANGJIE_FFMPEG`、`CANGJIE_WHISPER_MODELS`。
+- 安装任务在宿主进程里跑，进度同时落在 `<DSH_HOME>/cangjie/env-job.json`；进程重启后
+  未完成的任务会被标成「中断」而不是一直转圈。
 
 ## 更新上游
 

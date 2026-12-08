@@ -198,6 +198,31 @@ window.__ModuleLoader__.load({
       'doctor.running': '自检中…',
       'doctor.ok': '全部通过',
       'doctor.fail': '存在未通过项',
+      'env.title': '转写环境',
+      'env.desc': '音视频转写要 Python 里的 faster-whisper、ffmpeg/ffprobe 和 whisper 模型。点「一键配置」会按顺序补齐缺的部分，装到下面的运行时目录；已经装好的会跳过。',
+      'env.probe': '重新检测',
+      'env.probing': '检测中…',
+      'env.install': '一键配置',
+      'env.reinstall': '重新配置（覆盖已装的）',
+      'env.installing': '配置中…',
+      'env.running': '配置中，可以先去忙别的，进度会自动刷新',
+      'env.done': '转写环境已就绪',
+      'env.failed': '配置失败',
+      'env.runtimeDir': '运行时目录',
+      'env.runtimeDirHint': 'ffmpeg、ffprobe 与模型都放这里，CANGJIE_RUNTIME 可整体覆盖',
+      'env.model': '下载哪个模型',
+      'env.modelHint': '越大越准也越慢；medium 适合日常录音，large-v3 更准但要 3GB 左右',
+      'env.endpoint': '模型下载源',
+      'env.endpointHint': '留空走 hf-mirror.com；海外网络可填 https://huggingface.co',
+      'env.source': 'ffmpeg 下载源',
+      'env.sourceHint': '留空自动用官方构建；网络慢可以填自己的镜像 zip 地址',
+      'env.stepPending': '未开始',
+      'env.stepRunning': '进行中',
+      'env.stepDone': '完成',
+      'env.stepSkipped': '跳过',
+      'env.stepFailed': '失败',
+      'env.saveBeforeInstall': '配置前先保存了设置',
+      'env.tip': '机器上已经有一套的，把运行时目录和 Python 指到现有的那份就行，已就绪的项会自动跳过，不会重下。',
       'scripts.title': '把整理好的资料编译成技能',
       'scripts.desc':
         '这一步不提炼内容，只做加工：把你已经整理好的资料（能力清单 + 能力卡）编译成一个能安装调用的技能。书、视频、播客、课程、访谈都可以，不必是书。还没整理资料的，用上面的「蒸馏投递」。',
@@ -371,6 +396,31 @@ window.__ModuleLoader__.load({
       'doctor.running': 'Checking…',
       'doctor.ok': 'All checks passed',
       'doctor.fail': 'Some checks failed',
+      'env.title': 'Transcription runtime',
+      'env.desc': 'Audio/video transcription needs faster-whisper inside Python, ffmpeg/ffprobe, and a whisper model. “Set up” fills in what is missing, step by step, into the runtime folder below; anything already installed is skipped.',
+      'env.probe': 'Check again',
+      'env.probing': 'Checking…',
+      'env.install': 'Set up',
+      'env.reinstall': 'Set up again (overwrite installed)',
+      'env.installing': 'Setting up…',
+      'env.running': 'Setting up — you can leave this page, progress refreshes by itself',
+      'env.done': 'Transcription runtime is ready',
+      'env.failed': 'Setup failed',
+      'env.runtimeDir': 'Runtime folder',
+      'env.runtimeDirHint': 'ffmpeg, ffprobe and models live here; CANGJIE_RUNTIME overrides it',
+      'env.model': 'Model to download',
+      'env.modelHint': 'Bigger is more accurate and slower; medium fits everyday recordings, large-v3 needs ~3GB',
+      'env.endpoint': 'Model download source',
+      'env.endpointHint': 'Blank uses hf-mirror.com; use https://huggingface.co on unrestricted networks',
+      'env.source': 'ffmpeg source',
+      'env.sourceHint': 'Blank uses the official builds; point this at a faster mirror zip if downloads crawl',
+      'env.stepPending': 'Pending',
+      'env.stepRunning': 'Running',
+      'env.stepDone': 'Done',
+      'env.stepSkipped': 'Skipped',
+      'env.stepFailed': 'Failed',
+      'env.saveBeforeInstall': 'Settings saved before setup',
+      'env.tip': 'If this machine already has the runtime, point the folder and Python at it — ready items are skipped, nothing is downloaded again.',
       'scripts.title': 'Compile prepared material into a skill',
       'scripts.desc':
         'This step does not extract anything — it builds a skill you can install from material you already prepared (capability list + cards). Books, videos, podcasts, courses and interviews all work. Use “Distill and deliver” above if you have not prepared anything yet.',
@@ -596,12 +646,19 @@ window.__ModuleLoader__.load({
         pythonPath: 'python',
         workspaceRoot: '',
         outputRoot: '',
+        runtimeDir: '',
+        hfEndpoint: '',
+        ffmpegSource: '',
         timeoutSeconds: 600,
       })
       const [saved, setSaved] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
       const [busy, setBusy] = React.useState('')
       const [report, setReport] = React.useState(null)
+      // 转写运行时（Python 依赖 / ffmpeg / 模型）：探测结果与安装任务分开存
+      const [envProbe, setEnvProbe] = React.useState(null)
+      const [envJobState, setEnvJobState] = React.useState(null)
+      const [envModel, setEnvModel] = React.useState('medium')
       const [meta, setMeta] = React.useState(null)
       const [pack, setPack] = React.useState('')
       const [outputMode, setOutputMode] = React.useState('auto')
@@ -645,9 +702,20 @@ window.__ModuleLoader__.load({
             pythonPath: data.settings.pythonPath || 'python',
             workspaceRoot: data.settings.workspaceRoot || '',
             outputRoot: data.settings.outputRoot || '',
+            runtimeDir: data.settings.runtimeDir || '',
+            hfEndpoint: data.settings.hfEndpoint || '',
+            ffmpegSource: data.settings.ffmpegSource || '',
             timeoutSeconds: data.settings.timeoutSeconds ?? 600,
             checkUpdates: data.settings.checkUpdates !== false,
           })
+          setEnvModel(data.settings.whisperModel || 'medium')
+          // 探测要跑 python / ffmpeg，别挡住面板首屏：发出去就返回
+          void rpc('env.runtime', {}, 120000)
+            .then(setEnvProbe)
+            .catch(() => {})
+          void rpc('env.job')
+            .then((r) => setEnvJobState(r.job ?? null))
+            .catch(() => {})
           setOutPath((current) => current || data.settings.outputRoot || '')
           const preview = await rpc('skill.preview', { limit: 14 }).catch(() => null)
           setMeta(preview)
@@ -687,6 +755,26 @@ window.__ModuleLoader__.load({
         }
       }, [dist.tr.job?.id, dist.tr.job?.state])
 
+      // 转写环境安装中：每 2 秒拉一次进度；跑完再探测一次，把结果落到界面上
+      React.useEffect(() => {
+        const job = envJobState
+        if (!job || job.state !== 'running') return undefined
+        let cancelled = false
+        const timer = setInterval(async () => {
+          const r = await rpc('env.job').catch(() => null)
+          if (cancelled || !r?.job) return
+          setEnvJobState(r.job)
+          if (r.job.state !== 'running') {
+            const probe = await rpc('env.runtime', {}, 120000).catch(() => null)
+            if (!cancelled && probe) setEnvProbe(probe)
+          }
+        }, 2000)
+        return () => {
+          cancelled = true
+          clearInterval(timer)
+        }
+      }, [envJobState?.id, envJobState?.state])
+
 
       const guard = async (name, fn) => {
         setBusy(name)
@@ -706,6 +794,10 @@ window.__ModuleLoader__.load({
             pythonPath: form.pythonPath,
             workspaceRoot: form.workspaceRoot,
             outputRoot: form.outputRoot,
+            runtimeDir: form.runtimeDir,
+            whisperModel: envModel,
+            hfEndpoint: form.hfEndpoint,
+            ffmpegSource: form.ffmpegSource,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
             modelBaseUrl: dist.baseUrl,
@@ -716,6 +808,8 @@ window.__ModuleLoader__.load({
             pythonPath: result.settings.pythonPath,
             workspaceRoot: result.settings.workspaceRoot,
             outputRoot: result.settings.outputRoot,
+            runtimeDir: result.settings.runtimeDir,
+            hfEndpoint: result.settings.hfEndpoint || '',
             timeoutSeconds: result.settings.timeoutSeconds,
             checkUpdates: result.settings.checkUpdates !== false,
           })
@@ -729,6 +823,38 @@ window.__ModuleLoader__.load({
       const runDoctor = () =>
         guard('doctor', async () => {
           setReport(await rpc('env.doctor'))
+        })
+
+      // 转写运行时：先探测（只读），再按需装。
+      const loadEnv = () =>
+        guard('envprobe', async () => {
+          setEnvProbe(await rpc('env.runtime', {}, 120000))
+        })
+
+      /**
+       * 一键配置：先把运行时目录/模型这些设置落盘，再起后台安装任务。
+       * 任务本身不等 HTTP，面板靠 env.job 轮询进度。
+       */
+      const setupEnv = (force) =>
+        guard('env', async () => {
+          const saved = await rpc('settings.write', {
+            pythonPath: form.pythonPath,
+            workspaceRoot: form.workspaceRoot,
+            outputRoot: form.outputRoot,
+            runtimeDir: form.runtimeDir,
+            whisperModel: envModel,
+            hfEndpoint: form.hfEndpoint,
+            ffmpegSource: form.ffmpegSource,
+            timeoutSeconds: Number(form.timeoutSeconds),
+            checkUpdates: form.checkUpdates,
+            modelBaseUrl: dist.baseUrl,
+            modelName: dist.model,
+            modelHeaders: dist.headersText,
+          })
+          setForm((f) => ({ ...f, runtimeDir: saved.settings.runtimeDir, hfEndpoint: saved.settings.hfEndpoint || '' }))
+          setNotice({ kind: 'ok', text: t['env.saveBeforeInstall'] })
+          const r = await rpc('env.install', { model: envModel, force: force === true }, 120000)
+          setEnvJobState(r.job)
         })
 
       const runScript = (subcommand, params) =>
@@ -1430,7 +1556,7 @@ window.__ModuleLoader__.load({
             ? h(
                 'span',
                 { style: S.hint },
-                `${t['browse.for']}：${browse.field === 'mgr' ? t['mgr.workspace'] : browse.field === 'pack' ? t['scripts.pack'] : browse.field === 'workspaceRoot' ? t['paths.workspace'] : t['paths.output']}`,
+                `${t['browse.for']}：${browse.field === 'mgr' ? t['mgr.workspace'] : browse.field === 'pack' ? t['scripts.pack'] : browse.field === 'workspaceRoot' ? t['paths.workspace'] : browse.field === 'runtimeDir' ? t['env.runtimeDir'] : t['paths.output']}`,
               )
             : null,
         ),
@@ -1635,6 +1761,170 @@ window.__ModuleLoader__.load({
           : null,
       )
 
+      // ---------------- 转写环境（一键配置 ffmpeg / faster-whisper / 模型）
+      const envReady = envProbe
+        ? envProbe.python.ok && envProbe.whisper.ok && envProbe.ffmpeg.ok && envProbe.model.ok
+        : null
+      const envRow = (name, probe, optional) =>
+        h(
+          'div',
+          { key: name, style: S.checkRow },
+          h('span', { style: probe.ok || optional ? S.dotOk : S.dotBad }, probe.ok ? '✔' : optional ? '·' : '✘'),
+          h(
+            'div',
+            null,
+            h('div', { style: S.checkName }, name),
+            h('div', { style: S.checkDetail }, probe.detail),
+          ),
+        )
+      const jobStep = (step) =>
+        h(
+          'div',
+          { key: step.id, style: S.checkRow },
+          h(
+            'span',
+            { style: step.state === 'done' ? S.dotOk : step.state === 'failed' ? S.dotBad : S.msg },
+            step.state === 'done' ? '✔' : step.state === 'failed' ? '✘' : step.state === 'running' ? '…' : '·',
+          ),
+          h(
+            'div',
+            null,
+            h(
+              'div',
+              { style: S.checkName },
+              `${step.label}${
+                step.progress && step.progress.total
+                  ? ` · ${Math.min(100, Math.round((step.progress.received / step.progress.total) * 100))}%`
+                  : ''
+              }`,
+            ),
+            h('div', { style: S.checkDetail }, step.detail || t['env.stepPending']),
+          ),
+        )
+      const envCard = h(
+        'section',
+        { style: S.card },
+        h('div', { style: S.cardTitle }, t['env.title']),
+        h('div', { style: S.desc }, t['env.desc']),
+        h('div', { style: S.hint }, t['env.tip']),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Field,
+            { label: t['env.runtimeDir'], hint: t['env.runtimeDirHint'] },
+            h('input', {
+              style: S.input,
+              value: form.runtimeDir,
+              placeholder: paths?.home ? `${paths.home}\\runtime` : '',
+              onChange: (e) => setForm({ ...form, runtimeDir: e.target.value }),
+            }),
+          ),
+          h(
+            'div',
+            { style: { ...S.row, alignSelf: 'flex-end', paddingBottom: 2 } },
+            h(Btn, { onClick: () => openBrowse('runtimeDir'), disabled: busy !== '' }, t['browse.pick']),
+          ),
+        ),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Field,
+            { label: t['env.model'], hint: t['env.modelHint'] },
+            h(
+              'select',
+              { style: S.select, value: envModel, onChange: (e) => setEnvModel(e.target.value) },
+              ...['tiny', 'base', 'small', 'medium', 'large-v2', 'large-v3'].map((m) =>
+                h('option', { key: m, value: m }, m),
+              ),
+            ),
+          ),
+          h(
+            Field,
+            { label: t['env.endpoint'], hint: t['env.endpointHint'] },
+            h('input', {
+              style: S.input,
+              value: form.hfEndpoint,
+              placeholder: 'https://hf-mirror.com',
+              onChange: (e) => setForm({ ...form, hfEndpoint: e.target.value }),
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Field,
+            { label: t['env.source'], hint: t['env.sourceHint'] },
+            h('input', {
+              style: S.input,
+              value: form.ffmpegSource,
+              placeholder: 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
+              onChange: (e) => setForm({ ...form, ffmpegSource: e.target.value }),
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Btn,
+            { variant: 'primary', onClick: () => setupEnv(false), disabled: busy !== '' || envJobState?.state === 'running' },
+            busy === 'env' || envJobState?.state === 'running' ? t['env.installing'] : t['env.install'],
+          ),
+          h(
+            Btn,
+            { onClick: () => setupEnv(true), disabled: busy !== '' || envJobState?.state === 'running' },
+            t['env.reinstall'],
+          ),
+          h(Btn, { onClick: loadEnv, disabled: busy !== '' }, busy === 'envprobe' ? t['env.probing'] : t['env.probe']),
+          envReady === true
+            ? h('span', { style: S.ok }, `✔ ${t['env.done']}`)
+            : envReady === false
+              ? h('span', { style: S.err }, t['tr.unavailable'])
+              : null,
+        ),
+        envProbe
+          ? h(
+              'div',
+              null,
+              envRow(`Python（${envProbe.python.command}）`, envProbe.python),
+              envRow('faster-whisper', envProbe.whisper),
+              envRow('ffmpeg', envProbe.ffmpeg),
+              envRow('ffprobe', envProbe.ffprobe, true),
+              envRow(`模型 ${envProbe.model.name}`, envProbe.model),
+              h('div', { style: S.hint }, `${t['env.runtimeDir']}：${envProbe.runtime.dir}`),
+            )
+          : null,
+        envJobState
+          ? h(
+              'div',
+              null,
+              h(
+                'div',
+                { style: S.row },
+                h(
+                  'span',
+                  { style: S.cardTitle },
+                  envJobState.state === 'running'
+                    ? t['env.running']
+                    : envJobState.state === 'done'
+                      ? t['env.done']
+                      : t['env.failed'],
+                ),
+                envJobState.state === 'done'
+                  ? h('span', { style: S.ok }, envJobState.finishedAt || '')
+                  : envJobState.state === 'failed'
+                    ? h('span', { style: S.err }, t['env.failed'])
+                    : null,
+              ),
+              ...envJobState.steps.map(jobStep),
+              envJobState.error ? h('div', { style: S.err }, envJobState.error) : null,
+            )
+          : null,
+      )
+
       // ---------------- 脚本
       const scriptsCard = h(
         'section',
@@ -1804,6 +2094,7 @@ window.__ModuleLoader__.load({
         updateCard,
         pathsCard,
         doctorCard,
+        envCard,
         scriptsCard,
         skillCard,
       )

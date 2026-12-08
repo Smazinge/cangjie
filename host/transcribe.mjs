@@ -12,8 +12,9 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 
-import { HOME } from './store.mjs'
+import { HOME, loadSettings } from './store.mjs'
 import { getTarget } from './targets.mjs'
+import { probeModel, resolveRuntime } from './env.mjs'
 
 const JOBS_DIR = join(HOME, 'jobs')
 const AV_EXT = new Set(['.mp4', '.mov', '.m4a', '.mp3', '.wav', '.aac', '.flac', '.mkv', '.avi', '.webm', '.ogg', '.wmv', '.m4v'])
@@ -87,31 +88,15 @@ export async function checkDeps(targetId, modelOverride) {
   }
 
   const model = modelOverride || spec.model
-  const modelRoot = process.env.CANGJIE_WHISPER_MODELS || 'H:\\DSH\\runtime\\whisper-models'
-  let modelOk = false
-  let modelDetail = `未找到 ${model} 模型目录：${modelRoot}`
-  try {
-    const dirs = await readdir(modelRoot)
-    const hit = dirs.find((d) => d.includes(model))
-    if (hit) {
-      const snap = join(modelRoot, hit, 'snapshots')
-      const snaps = existsSync(snap) ? await readdir(snap) : []
-      modelOk = snaps.length > 0
-      modelDetail = modelOk ? `${hit}` : `${hit} 下载不完整（缺 snapshots）`
-    }
-  } catch {
-    // 目录不存在，保持默认提示
-  }
-  add(`模型 ${model}`, modelOk, modelDetail)
+  const settings = await loadSettings()
+  const paths = resolveRuntime(settings)
+  const modelProbe = await probeModel(paths.models, model)
+  add(`模型 ${model}`, modelProbe.ok, modelProbe.ok ? modelProbe.detail : modelProbe.detail)
 
-  const ff = [
-    [process.env.CANGJIE_FFMPEG || 'H:\\DSH\\runtime\\bin\\ffmpeg.exe', []],
-    ['ffmpeg', []],
-    ['ffmpeg.exe', []],
-  ]
+  const ff = [paths.ffmpeg, 'ffmpeg', 'ffmpeg.exe']
   let ffOk = false
-  let ffDetail = '未找到 ffmpeg（视频抽音轨需要）'
-  for (const [cmd] of ff) {
+  let ffDetail = `未找到 ffmpeg（视频抽音轨需要）；点「一键配置」或设置 CANGJIE_FFMPEG`
+  for (const cmd of ff) {
     const r = await runQuick(cmd, ['-version'], 10000)
     if (r.ok) {
       ffOk = true
@@ -122,7 +107,7 @@ export async function checkDeps(targetId, modelOverride) {
   add('ffmpeg', ffOk, ffDetail)
 
   // ffprobe 只用于读时长；缺了会退回 ffmpeg 解析 stderr，所以不算阻断项。
-  const ffprobeExe = 'H:\\DSH\\runtime\\bin\\ffprobe.exe'
+  const ffprobeExe = existsSync(paths.ffprobe) ? paths.ffprobe : 'ffprobe'
   const fp = await runQuick(ffprobeExe, ['-version'], 8000)
   checks.push({
     name: 'ffprobe（可选）',

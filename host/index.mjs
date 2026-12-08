@@ -17,6 +17,7 @@ import { listSkills, listTargets, removeTarget, saveTarget } from './targets.mjs
 import { hasApiKey, resolveApiKey, setApiKey } from './secrets.mjs'
 import { testConnection } from './llm.mjs'
 import { checkDeps, isAudioVideo, jobStatus, recentJobs, startJob } from './transcribe.mjs'
+import { envJob, installEnv, probeEnv } from './env.mjs'
 import { checkUpstream, isStale, readCache } from './upstream.mjs'
 import {
   ASSETS_DIR,
@@ -120,6 +121,10 @@ const OPS = {
   },
   'settings.write': async (p) => persistSettings(hostCtx, p),
   'env.doctor': async () => doctor(),
+  // 转写运行时：探测四件套、一键配置（后台任务）、轮询进度。
+  'env.runtime': async () => probeEnv(),
+  'env.install': async (p) => installEnv({ model: p?.model, force: p?.force === true, only: p?.only }),
+  'env.job': async () => ({ job: await envJob() }),
   'script.run': async (p) => runScript(p?.subcommand, p?.params ?? {}),
   'skill.preview': async (p) => skillPreview(p?.limit),
   'skill.reload': async () => {

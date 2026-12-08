@@ -33,6 +33,14 @@ export function defaultSettings() {
     pythonPath: 'python',
     workspaceRoot: join(HOME, 'workspace'),
     outputRoot: join(HOME, 'dist'),
+    // 转写运行时：ffmpeg / ffprobe / whisper 模型都落在这里，由面板「一键配置」填充。
+    runtimeDir: join(HOME, 'runtime'),
+    // 一键配置要下载的 whisper 模型；目标技能也可以在 distill.target.json 里另指。
+    whisperModel: 'medium',
+    // 模型下载源；留空时用环境变量 HF_ENDPOINT，再缺省走国内镜像。
+    hfEndpoint: '',
+    // ffmpeg 压缩包下载源；留空用内置的两个官方构建源，网络慢时可换成镜像。
+    ffmpegSource: '',
     // 编译/预演时给脚本留的秒数；大书编译会久一些。
     timeoutSeconds: 600,
     // 激活时是否去 GitHub 比对上游版本（只提示，不覆盖）。关掉就完全不发网络请求。
@@ -87,6 +95,12 @@ export function normalizeSettings(input, base = defaultSettings()) {
   if (workspaceRoot) next.workspaceRoot = resolve(workspaceRoot)
   const outputRoot = clean(input?.outputRoot)
   if (outputRoot) next.outputRoot = resolve(outputRoot)
+  const runtimeDir = clean(input?.runtimeDir)
+  if (runtimeDir) next.runtimeDir = resolve(runtimeDir)
+  const whisperModel = clean(input?.whisperModel)
+  if (whisperModel) next.whisperModel = whisperModel
+  if (typeof input?.hfEndpoint === 'string') next.hfEndpoint = input.hfEndpoint.trim().replace(/\/+$/, '')
+  if (typeof input?.ffmpegSource === 'string') next.ffmpegSource = input.ffmpegSource.trim()
   if (Number.isFinite(input?.timeoutSeconds)) {
     next.timeoutSeconds = Math.max(30, Math.min(3600, Math.round(input.timeoutSeconds)))
   }
