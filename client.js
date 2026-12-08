@@ -1059,7 +1059,7 @@ window.__ModuleLoader__.load({
                   h('input', {
                     style: S.input,
                     value: d.workspace,
-                    placeholder: 'H:\\DSH\\space\\某个工作区',
+                    placeholder: '例如 D:\\工作区\\某个技能',
                     onChange: (e) => dsetDraft({ workspace: e.target.value }),
                   }),
                 ),
@@ -1211,7 +1211,7 @@ window.__ModuleLoader__.load({
             h('input', {
               style: S.input,
               value: dist.source,
-              placeholder: 'H:\\DSH\\space\\采访脚本\\参考\\逐字稿\\xxx.txt   或   H:\\资料库\\品牌元素\\住德\\亚丹.m4a',
+              placeholder: '逐字稿 xxx.txt 路径，或 音频/视频文件路径（m4a / mp3 / mp4…）',
               onChange: (e) => dset({ source: e.target.value, peek: null }),
             }),
           ),

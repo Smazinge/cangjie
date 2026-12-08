@@ -36,16 +36,15 @@
 
 ## 转写的运行时位置
 
-音视频转写不依赖任何外部产品目录，全部在 `H:\DSH\runtime\` 下：
+音视频转写不依赖任何外部产品目录，只要求一个可访问的「运行时目录」（安装时确定；换机器或换盘时用环境变量覆盖）：
 
-| 内容 | 路径 |
+| 内容 | 约定 |
 |---|---|
-| Python 3.13（含 faster-whisper） | `H:\DSH\runtime\python-3.13.12\python.exe` |
-| whisper 模型 | `H:\DSH\runtime\whisper-models\` |
-| ffmpeg | `H:\DSH\runtime\bin\ffmpeg.exe` |
+| Python 3.10+（含 faster-whisper） | 由目标技能 `distill.target.json` 的 `transcribe.python` 指定 |
+| whisper 模型 | 环境变量 `CANGJIE_WHISPER_MODELS` 指向模型根目录 |
+| ffmpeg / ffprobe | 环境变量 `CANGJIE_FFMPEG` 指向 ffmpeg；缺省时按 PATH 查找 |
 
-可用环境变量覆盖：`CANGJIE_WHISPER_MODELS`（模型目录）、`CANGJIE_FFMPEG`（ffmpeg 路径）。
-目标技能在它的 `distill.target.json` 里用 `transcribe.python` 指定解释器；本机这份已指向上面的公共路径。
+没有配置环境变量时，插件按安装时的默认运行时目录取模型与 ffmpeg；两者都可用环境变量覆盖，不写死在某台机器上。
 
 ffprobe 是可选项：缺了会退回用 ffmpeg 解析时长，不影响转写。
 

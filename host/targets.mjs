@@ -8,7 +8,7 @@
 //
 //   {
 //     "label": "采访脚本",
-//     "workspace": "H:/DSH/space/采访脚本",
+//     "workspace": "D:/skills/采访脚本",
 //     "outputs": [
 //       { "id": "questions", "label": "提问库", "file": "提问库.md", "mode": "append-questions" },
 //       { "id": "opening",   "label": "开头",   "file": "参考/开头库.md", "mode": "append-list" },
