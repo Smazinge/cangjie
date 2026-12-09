@@ -118,6 +118,8 @@ window.__ModuleLoader__.load({
       'tr.running': '转写中，可以先去忙别的，页面会自动刷新',
       'tr.done': '转写完成',
       'tr.reused': '这个媒体已经转过了，直接复用了已有逐字稿',
+      'tr.linkHint': '贴的是视频链接时，先用 yt-dlp 把视频下到本地再转写（下载进度也会显示）。视频号这类不开放接口的平台下不了，仍需先存成本地文件。',
+      'tr.downloading': '下载视频中，可以先去忙别的，页面会自动刷新',
       'dist.title': '蒸馏投递',
       'dist.desc': '选一份资料，蒸馏出「开头」和「问题」，直接写进目标技能的工作区，以后那个技能就能调用。写盘前自动备份，重复问题自动跳过。',
       'dist.modelTitle': '模型连接',
@@ -316,6 +318,8 @@ window.__ModuleLoader__.load({
       'tr.running': 'Transcribing — you can leave this page, it refreshes itself',
       'tr.done': 'Transcription finished',
       'tr.reused': 'This media was already transcribed; reused the existing transcript',
+      'tr.linkHint': 'If you pasted a video link, yt-dlp downloads it locally first (progress is shown). Platforms without an open interface, such as WeChat Channels, still need a local file.',
+      'tr.downloading': 'Downloading the video — you can leave this page, it refreshes itself',
       'dist.title': 'Distill and deliver',
       'dist.desc': 'Pick a source, distill its openings and questions, and write them into the target skill’s workspace so that skill can use them later. Files are backed up first; duplicates are skipped.',
       'dist.modelTitle': 'Model connection',
@@ -733,13 +737,14 @@ window.__ModuleLoader__.load({
       // 转写进行中时轮询；结束时把逐字稿路径自动填进资料源
       React.useEffect(() => {
         const job = dist.tr.job
-        if (!job || job.state !== 'running' || !job.id) return undefined
+        const live = (state) => state === 'running' || state === 'downloading'
+        if (!job || !live(job.state) || !job.id) return undefined
         let cancelled = false
         const timer = setInterval(async () => {
           try {
             const st = await rpc('transcribe.status', { jobId: job.id })
             if (cancelled || !st) return
-            if (st.state !== 'running') {
+            if (!live(st.state)) {
               dset({ tr: { ...dist.tr, job: st } })
               if (st.state === 'done' && st.output) dset({ source: st.output, peek: null })
             } else {
@@ -1011,7 +1016,9 @@ window.__ModuleLoader__.load({
       const peekSource = () => peekSourceOf(dist.source)
 
       const AV = /\.(mp4|mov|m4a|mp3|wav|aac|flac|mkv|avi|webm|ogg|wmv|m4v)$/i
-      const sourceIsAV = AV.test(String(dist.source || '').trim())
+      const srcText = String(dist.source || '').trim()
+      const sourceIsUrl = /^https?:\/\//i.test(srcText)
+      const sourceIsAV = AV.test(srcText) || sourceIsUrl
 
       const checkTranscribe = () =>
         guard('trcheck', async () => {
@@ -1370,6 +1377,7 @@ window.__ModuleLoader__.load({
                 ),
               ),
               h('div', { style: S.hint }, t['tr.desc']),
+              sourceIsUrl ? h('div', { style: S.hint }, t['tr.linkHint']) : null,
               dist.tr.available === false
                 ? h('div', { style: S.err }, `${t['tr.unavailable']}：${dist.tr.reason}`)
                 : dist.tr.available === true
@@ -1891,6 +1899,7 @@ window.__ModuleLoader__.load({
               null,
               envRow(`Python（${envProbe.python.command}）`, envProbe.python),
               envRow('faster-whisper', envProbe.whisper),
+              envRow('yt-dlp（在线视频用）', envProbe.ytdlp || { ok: false, detail: '未探测' }, true),
               envRow('ffmpeg', envProbe.ffmpeg),
               envRow('ffprobe', envProbe.ffprobe, true),
               envRow(`模型 ${envProbe.model.name}`, envProbe.model),

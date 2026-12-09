@@ -51,7 +51,14 @@ export async function readSource(source, targetId) {
     const res = await fetch(raw, { headers: { 'user-agent': 'dsh-cangjie' } })
     if (!res.ok) throw new Error(`抓取失败：HTTP ${res.status}`)
     const body = await res.text()
-    return { kind: 'url', text: stripHtml(body), bytes: Buffer.byteLength(body, 'utf8') }
+    const text = stripHtml(body).trim()
+    // 视频页/需要登录的页面抓回来是空壳：明确让人走「开始转写」，别拿空文本去蒸馏。
+    if (text.length < 80) {
+      throw new Error(
+        '这个链接抓不到正文（视频页或需要登录的页面）。要是视频，请先在上方点「开始转写」，转出逐字稿后再当资料源。',
+      )
+    }
+    return { kind: 'url', text, bytes: Buffer.byteLength(body, 'utf8') }
   }
 
   const path = isAbsolute(raw) ? raw : raw

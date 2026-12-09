@@ -42,6 +42,96 @@ export async function transcribeSpec(targetId) {
   }
 }
 
+/** 是不是「在线视频/音频页」的链接。 */
+export function isVideoUrl(text) {
+  return /^https?:\/\//i.test(String(text || '').trim())
+}
+
+/** 下载目录：链接进来的媒体先落这里，再交给转写脚本。 */
+const DOWNLOAD_DIR = join(HOME, 'downloads')
+
+/** 跑一个进程并把输出尾部喂给回调（yt-dlp 的进度在 stderr 里滚动）。 */
+function runStreaming(command, args, { onOutput, timeoutSeconds = 3600 } = {}) {
+  return new Promise((resolvePromise) => {
+    let child
+    try {
+      child = spawn(command, args, {
+        windowsHide: true,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (e) {
+      resolvePromise({ ok: false, code: -1, out: '', err: String(e?.message || e) })
+      return
+    }
+    let out = ''
+    let err = ''
+    let timedOut = false
+    child.stdout?.on('data', (c) => {
+      out = (out + String(c)).slice(-16384)
+      onOutput?.(out, err)
+    })
+    child.stderr?.on('data', (c) => {
+      err = (err + String(c)).slice(-16384)
+      onOutput?.(out, err)
+    })
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, Math.max(30, timeoutSeconds) * 1000)
+    if (typeof timer.unref === 'function') timer.unref()
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      resolvePromise({ ok: false, code: -1, out, err: `${err}${e?.message || e}`, timedOut })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolvePromise({ ok: code === 0 && !timedOut, code: typeof code === 'number' ? code : -1, out, err, timedOut })
+    })
+  })
+}
+
+function tailLine(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  return lines[lines.length - 1] || ''
+}
+
+/**
+ * 用 yt-dlp 把链接下到本地，返回本地文件路径。
+ * 视频号一类不开放的平台 yt-dlp 也不支持，此时报出平台原始错误，不假装能下。
+ */
+async function downloadMedia(url, pythonPath, onProgress) {
+  const probe = await runQuick(pythonPath, ['-m', 'yt_dlp', '--version'], 30000)
+  if (!probe.ok) {
+    throw new Error(`没装 yt-dlp，无法下载链接：去面板「转写环境」点一键配置，或 ${pythonPath} -m pip install -U yt-dlp`)
+  }
+
+  await mkdir(DOWNLOAD_DIR, { recursive: true })
+  const args = [
+    '-m', 'yt_dlp',
+    '--no-playlist',
+    '--no-simulate',
+    '--print', 'after_move:filepath',
+    '-o', join(DOWNLOAD_DIR, '%(title).80s.%(ext)s'),
+    url,
+  ]
+  const r = await runStreaming(pythonPath, args, {
+    timeoutSeconds: 3600,
+    onOutput: (out, err) => onProgress?.(`${tailLine(err) || tailLine(out)}`, null),
+  })
+  if (!r.ok) {
+    const line = tailLine(r.err) || tailLine(r.out)
+    const hint = /Unsupported URL|not supported/i.test(r.err)
+      ? '（该平台 yt-dlp 不支持，像微信视频号这类不开放接口的只能先存成本地文件）'
+      : ''
+    throw new Error(`${r.timedOut ? '下载超时' : '下载失败'}：${line || `退出码 ${r.code}`}${hint}`)
+  }
+  const local = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).reverse().find((l) => existsSync(l))
+  if (!local) throw new Error(`下载完成但没找到媒体文件，去 ${DOWNLOAD_DIR} 看看`)
+  onProgress?.(`已下载：${basename(local)}`, local)
+  return local
+}
+
 function runQuick(command, args, timeoutMs = 20000) {
   return new Promise((resolvePromise) => {
     let out = ''
@@ -149,9 +239,51 @@ export async function startJob({ targetId, input, model }) {
   const spec = await transcribeSpec(targetId)
   if (spec === null) throw new Error('目标技能没有声明转写脚本')
 
-  const media = isAbsolute(String(input || '')) ? resolve(String(input)) : String(input || '')
-  if (!media || !existsSync(media)) throw new Error(`媒体文件不存在：${input}`)
-  if (!isAudioVideo(media)) throw new Error(`不是音视频文件：${basename(media)}`)
+  const raw = String(input || '').trim()
+  const fromUrl = isVideoUrl(raw)
+  let media = fromUrl ? '' : isAbsolute(raw) ? resolve(raw) : raw
+  if (!fromUrl) {
+    if (!media || !existsSync(media)) throw new Error(`媒体文件不存在：${input}`)
+    if (!isAudioVideo(media)) throw new Error(`不是音视频文件：${basename(media)}`)
+  }
+
+  // 链接：先下到本地再转。下载也写进同一条任务记录，面板照样轮询得到进度。
+  let job = null
+  if (fromUrl) {
+    const id = `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    await mkdir(JOBS_DIR, { recursive: true })
+    job = {
+      id,
+      state: 'downloading',
+      media: raw,
+      source: raw,
+      stem: '',
+      outDir: spec.outDir,
+      model: model || spec.model,
+      startedAt: new Date().toISOString(),
+      logFile: join(JOBS_DIR, `${id}.log`),
+      output: null,
+      note: '先下载视频，再转写',
+    }
+    await writeJob(job)
+    try {
+      media = await downloadMedia(raw, spec.python, (tail, file) => {
+        job.logTail = tail.slice(-2000)
+        if (file) job.media = file
+        void writeJob(job)
+      })
+    } catch (err) {
+      job.state = 'failed'
+      job.error = String(err?.message || err)
+      job.finishedAt = new Date().toISOString()
+      await writeJob(job)
+      throw new Error(job.error)
+    }
+    job.media = media
+    job.state = 'running'
+    job.note = '已下载，开始转写'
+    await writeJob(job)
+  }
 
   const stem = basename(media, extname(media))
   const existing = await findOutput(spec.outDir, stem)
@@ -159,27 +291,34 @@ export async function startJob({ targetId, input, model }) {
     return { reused: true, job: { id: `reuse-${stem}`, state: 'done', output: existing.path, bytes: existing.bytes, media } }
   }
 
-  const id = `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
   await mkdir(spec.outDir, { recursive: true })
   await mkdir(JOBS_DIR, { recursive: true })
-  const logFile = join(JOBS_DIR, `${id}.log`)
 
   const args = spec.extraArgs
     ? spec.extraArgs.map((a) => a.replace('{input}', media).replace('{outDir}', spec.outDir).replace('{model}', model || spec.model))
     : [spec.script, media, '-o', spec.outDir, '--model', model || spec.model, '--lang', spec.lang]
 
-  const job = {
-    id,
-    state: 'running',
-    media,
-    stem,
-    outDir: spec.outDir,
-    model: model || spec.model,
-    startedAt: new Date().toISOString(),
-    logFile,
-    output: null,
+  if (job === null) {
+    const id = `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    job = {
+      id,
+      state: 'running',
+      media,
+      stem,
+      outDir: spec.outDir,
+      model: model || spec.model,
+      startedAt: new Date().toISOString(),
+      logFile: join(JOBS_DIR, `${id}.log`),
+      output: null,
+    }
+    await writeJob(job)
+  } else {
+    job.stem = stem
+    job.media = media
+    await writeJob(job)
   }
-  await writeJob(job)
+  const id = job.id
+  const logFile = job.logFile
 
   let child
   try {

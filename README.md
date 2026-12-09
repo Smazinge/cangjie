@@ -49,15 +49,26 @@
 | faster-whisper | `python -m pip install -U faster-whisper` | 已经能 import |
 | ffmpeg / ffprobe | 下载官方 Windows 构建（gyan.dev，失败退回 BtbN），解包取出两个 exe | ffmpeg 已存在 |
 | whisper 模型 | 用 `huggingface_hub` 拉 `Systran/faster-whisper-<model>` | 模型目录里已有 `model.bin` |
+| yt-dlp（可选） | `python -m pip install -U yt-dlp`，给「贴链接转写」用 | 已能 `python -m yt_dlp --version` |
 
 - 模型在「下载哪个模型」里选；下载源默认 `hf-mirror.com`，「模型下载源」可改成
   `https://huggingface.co` 或自建镜像。
 - ffmpeg 下载慢时，「ffmpeg 下载源」可以填自己的 zip 地址。
 - 机器上已经有一套运行时的，把「运行时目录」和 Python 指过去就行，已就绪的项全部跳过，不会重下。
-- ffprobe 可选：缺了退回用 ffmpeg 解析时长，不影响转写。
+- ffprobe 可选：缺了退回用 ffmpeg 解析时长，不影响转写；yt-dlp 装不上也不影响本地文件转写。
 - 环境变量优先于设置：`CANGJIE_RUNTIME`、`CANGJIE_FFMPEG`、`CANGJIE_WHISPER_MODELS`。
 - 安装任务在宿主进程里跑，进度同时落在 `<DSH_HOME>/cangjie/env-job.json`；进程重启后
   未完成的任务会被标成「中断」而不是一直转圈。
+
+## 贴链接转写
+
+「蒸馏投递」的资料源可以直接填视频链接：点「开始转写」后会先用 yt-dlp 把视频下到
+`<DSH_HOME>/cangjie/downloads`，再走同一条转写链路，逐字稿落回资料源。
+下载进度写在同一条任务记录里，面板照常轮询；失败保留 yt-dlp 原始报错。
+
+- 支持 yt-dlp 覆盖的平台（B 站、YouTube 等，抖音视版本而定）。
+- 微信视频号这类不开放接口的平台下不了，报错会说明「仍需先存成本地文件」。
+- 直接把视频链接当资料源去蒸馏时，抓回空壳会明确提示改用「开始转写」。
 
 ## 更新上游
 

@@ -116,6 +116,13 @@ async function probeWhisper(pythonPath) {
     : { ok: false, detail: '未安装：python -m pip install faster-whisper' }
 }
 
+async function probeYtdlp(pythonPath) {
+  const r = await runStreaming(pythonPath, ['-m', 'yt_dlp', '--version'], { timeoutSeconds: 30 })
+  return r.exitCode === 0
+    ? { ok: true, detail: `yt-dlp ${quoteDetail(r.stdout)}` }
+    : { ok: false, detail: '未安装：python -m pip install -U yt-dlp（只有贴链接转写才需要）' }
+}
+
 /** 模型可能落在 HF 缓存布局（snapshots/）或普通目录（model.bin）。 */
 export async function probeModel(modelsDir, model) {
   const prefer = join(modelsDir, `models--Systran--faster-whisper-${model}`, 'snapshots')
@@ -166,12 +173,14 @@ export async function probeEnv() {
   const python = await probePython(settings.pythonPath)
   const whisper = python.ok ? await probeWhisper(settings.pythonPath) : { ok: false, detail: 'Python 不可用，未探测' }
   const ffmpeg = await probeFfmpeg(paths.ffmpeg)
+  const ytdlp = python.ok ? await probeYtdlp(settings.pythonPath) : { ok: false, detail: 'Python 不可用，未探测' }
   const ffprobe = await probeFfmpeg(paths.ffprobe)
   const model = await probeModel(paths.models, settings.whisperModel)
   return {
     runtime: paths,
     python: { ...python, command: settings.pythonPath },
     whisper,
+    ytdlp,
     ffmpeg,
     ffprobe,
     model: { ...model, name: settings.whisperModel },
@@ -193,6 +202,7 @@ function newJob(model) {
     steps: [
       { id: 'python', label: 'Python', state: 'pending', detail: '' },
       { id: 'whisper', label: 'faster-whisper', state: 'pending', detail: '' },
+      { id: 'ytdlp', label: 'yt-dlp（在线视频用）', state: 'pending', detail: '' },
       { id: 'ffmpeg', label: 'ffmpeg / ffprobe', state: 'pending', detail: '' },
       { id: 'model', label: 'whisper 模型', state: 'pending', detail: '' },
       { id: 'verify', label: '复核', state: 'pending', detail: '' },
@@ -290,6 +300,7 @@ export async function installEnv(options = {}) {
   const paths = resolveRuntime(settings)
   const model = String(options.model || settings.whisperModel || 'medium')
   const job = newJob(model)
+  const optionalMissing = []
   activeJob = job
   const only = Array.isArray(options.only) && options.only.length ? new Set(options.only) : null
   const wanted = (id) => !only || only.has(id)
@@ -326,6 +337,27 @@ export async function installEnv(options = {}) {
           mark(job, 'whisper', 'done', after.detail)
         }
       } else mark(job, 'whisper', 'skipped', '已跳过')
+
+      // 2.5) yt-dlp：贴链接转写才需要，装不上不算失败
+      if (wanted('ytdlp')) {
+        const y = await probeYtdlp(settings.pythonPath)
+        if (y.ok && !options.force) mark(job, 'ytdlp', 'done', y.detail)
+        else {
+          mark(job, 'ytdlp', 'running', 'pip install -U yt-dlp…')
+          const r = await runStreaming(settings.pythonPath, ['-m', 'pip', 'install', '-U', 'yt-dlp'], {
+            timeoutSeconds: 900,
+            onOutput: (text) => {
+              const line = String(text).trim().split(/\r?\n/).filter(Boolean).pop()
+              if (line) stepOf(job, 'ytdlp').detail = line.slice(0, 200)
+            },
+          })
+          const after = await probeYtdlp(settings.pythonPath)
+          if (r.exitCode !== 0 || !after.ok) {
+            mark(job, 'ytdlp', 'failed', `装不上（${quoteDetail(r.stderr) || `退出码 ${r.exitCode}`}）；只有贴链接转写需要它，本地文件不受影响`)
+            optionalMissing.push('yt-dlp')
+          } else mark(job, 'ytdlp', 'done', after.detail)
+        }
+      } else mark(job, 'ytdlp', 'skipped', '已跳过')
 
       // 3) ffmpeg / ffprobe
       if (wanted('ffmpeg')) {
@@ -409,7 +441,14 @@ export async function installEnv(options = {}) {
       if (!final.ffmpeg.ok) missing.push('ffmpeg')
       if (!final.model.ok) missing.push(`模型 ${model}`)
       if (missing.length) return fail(job, `复核未通过：缺 ${missing.join(' / ')}`)
-      mark(job, 'verify', 'done', '全部就绪（ffprobe 缺失不影响转写）')
+      mark(
+        job,
+        'verify',
+        'done',
+        optionalMissing.length
+          ? `转写就绪；可选未装：${optionalMissing.join(' / ')}`
+          : '全部就绪（ffprobe / yt-dlp 缺失不影响本地文件转写）',
+      )
       job.state = 'done'
       job.current = ''
       job.finishedAt = new Date().toISOString()
