@@ -233,6 +233,17 @@ window.__ModuleLoader__.load({
       'sph.clear': '清除',
       'sph.saved': 'Cookie 已保存（不回显）',
       'sph.cleared': 'Cookie 已清除',
+      'sph.mode': '解析方式',
+      'sph.modeBuiltin': '内置元宝（默认，需 Cookie）',
+      'sph.modeExternal': '外部解析服务（备用，元宝停用时用）',
+      'sph.endpoint': '外部解析接口地址',
+      'sph.endpointHint': '自建 media-parser 等服务：http://127.0.0.1:8051/api/v1/parse。元宝停用时改这里即可，其余不用动。',
+      'sph.batch': '本地素材批量转写（备用）',
+      'sph.batchDesc': '不依赖任何外部服务：把视频号录屏/录音放进一个目录，一键把里面所有音视频都转成逐字稿。',
+      'sph.batchDir': '素材目录',
+      'sph.batchRun': '开始批量转写',
+      'sph.batchStarting': '启动中…',
+      'sph.batchResult': '已启动 N 个任务 · 失败 M 个',
       'scripts.title': '把整理好的资料编译成技能',
       'scripts.desc':
         '这一步不提炼内容，只做加工：把你已经整理好的资料（能力清单 + 能力卡）编译成一个能安装调用的技能。书、视频、播客、课程、访谈都可以，不必是书。还没整理资料的，用上面的「蒸馏投递」。',
@@ -441,6 +452,17 @@ window.__ModuleLoader__.load({
       'sph.clear': 'Clear',
       'sph.saved': 'Cookie saved (not echoed)',
       'sph.cleared': 'Cookie cleared',
+      'sph.mode': 'Resolver',
+      'sph.modeBuiltin': 'Built-in Yuanbao (default, needs Cookie)',
+      'sph.modeExternal': 'External resolver (fallback if Yuanbao stops)',
+      'sph.endpoint': 'External resolver URL',
+      'sph.endpointHint': 'Self-hosted media-parser etc: http://127.0.0.1:8051/api/v1/parse. If Yuanbao shuts down, change only this.',
+      'sph.batch': 'Batch transcribe local files (fallback)',
+      'sph.batchDesc': 'No external service: put your screen recordings/audio in a folder and transcribe them all in one click.',
+      'sph.batchDir': 'Material folder',
+      'sph.batchRun': 'Start batch',
+      'sph.batchStarting': 'Starting…',
+      'sph.batchResult': 'N jobs started · M failed',
       'scripts.title': 'Compile prepared material into a skill',
       'scripts.desc':
         'This step does not extract anything — it builds a skill you can install from material you already prepared (capability list + cards). Books, videos, podcasts, courses and interviews all work. Use “Distill and deliver” above if you have not prepared anything yet.',
@@ -669,6 +691,8 @@ window.__ModuleLoader__.load({
         runtimeDir: '',
         hfEndpoint: '',
         ffmpegSource: '',
+        sphMode: 'builtin',
+        sphEndpoint: '',
         timeoutSeconds: 600,
       })
       const [saved, setSaved] = React.useState(null)
@@ -681,6 +705,8 @@ window.__ModuleLoader__.load({
       const [envModel, setEnvModel] = React.useState('medium')
       const [sphCookie, setSphCookie] = React.useState('')
       const [sphConfigured, setSphConfigured] = React.useState(false)
+      const [batchDir, setBatchDir] = React.useState('')
+      const [batchResult, setBatchResult] = React.useState(null)
       const [meta, setMeta] = React.useState(null)
       const [pack, setPack] = React.useState('')
       const [outputMode, setOutputMode] = React.useState('auto')
@@ -727,6 +753,8 @@ window.__ModuleLoader__.load({
             runtimeDir: data.settings.runtimeDir || '',
             hfEndpoint: data.settings.hfEndpoint || '',
             ffmpegSource: data.settings.ffmpegSource || '',
+            sphMode: data.settings.sphMode || 'builtin',
+            sphEndpoint: data.settings.sphEndpoint || '',
             timeoutSeconds: data.settings.timeoutSeconds ?? 600,
             checkUpdates: data.settings.checkUpdates !== false,
           })
@@ -822,6 +850,8 @@ window.__ModuleLoader__.load({
             whisperModel: envModel,
             hfEndpoint: form.hfEndpoint,
             ffmpegSource: form.ffmpegSource,
+            sphMode: form.sphMode,
+            sphEndpoint: form.sphEndpoint,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
             modelBaseUrl: dist.baseUrl,
@@ -869,6 +899,8 @@ window.__ModuleLoader__.load({
             whisperModel: envModel,
             hfEndpoint: form.hfEndpoint,
             ffmpegSource: form.ffmpegSource,
+            sphMode: form.sphMode,
+            sphEndpoint: form.sphEndpoint,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
             modelBaseUrl: dist.baseUrl,
@@ -896,6 +928,24 @@ window.__ModuleLoader__.load({
           setNotice({ kind: 'ok', text: t['sph.cleared'] })
         })
 
+      // 备用方案 B：本地素材目录批量转写
+      const runBatch = () =>
+        guard('batch', async () => {
+          const r = await rpc('transcribe.batch', { targetId: dist.targetId, dir: batchDir, model: dist.tr.model }, 120000)
+          setBatchResult({
+            ok: true,
+            text: t['sph.batchResult']
+              .replace('N', String(r.started?.length || 0))
+              .replace('M', String(r.errors?.length || 0)),
+            errors: r.errors || [],
+          })
+          // 把启动的任务接进轮询：第一个作为展示任务，其余后台照常跑
+          if (r.started?.length) {
+            const first = r.started[0].job
+            if (first && first.id) dset({ tr: { ...dist.tr, job: first } })
+          }
+        })
+
       const runScript = (subcommand, params) =>
         guard(`run:${subcommand}`, async () => {
           setRun(await rpc('script.run', { subcommand, params }))
@@ -912,7 +962,7 @@ window.__ModuleLoader__.load({
       const openBrowse = (field) =>
         guard('browse', async () => {
           const withFiles = field === 'source'
-          const start = (field === 'mgr' ? dist.mgr.draft.workspace : field === 'pack' ? pack : field === 'source' ? dist.source : form[field] || '').trim()
+          const start = (field === 'mgr' ? dist.mgr.draft.workspace : field === 'pack' ? pack : field === 'source' ? dist.source : field === 'batchDir' ? batchDir : form[field] || '').trim()
           setBrowse({ field, loading: true, listing: null, error: null })
           try {
             const listing = await rpc('fs.list', start ? { path: start, files: withFiles } : { files: withFiles })
@@ -947,7 +997,8 @@ window.__ModuleLoader__.load({
             setBrowse(null)
             peekSourceOf(path)
             return
-          } else setForm((f) => ({ ...f, [browse.field]: path }))
+          } else if (browse.field === 'batchDir') setBatchDir(path)
+          else setForm((f) => ({ ...f, [browse.field]: path }))
         }
         setBrowse(null)
       }
@@ -1598,7 +1649,7 @@ window.__ModuleLoader__.load({
             ? h(
                 'span',
                 { style: S.hint },
-                `${t['browse.for']}：${browse.field === 'mgr' ? t['mgr.workspace'] : browse.field === 'pack' ? t['scripts.pack'] : browse.field === 'workspaceRoot' ? t['paths.workspace'] : browse.field === 'runtimeDir' ? t['env.runtimeDir'] : t['paths.output']}`,
+                `${t['browse.for']}：${browse.field === 'mgr' ? t['mgr.workspace'] : browse.field === 'pack' ? t['scripts.pack'] : browse.field === 'workspaceRoot' ? t['paths.workspace'] : browse.field === 'runtimeDir' ? t['env.runtimeDir'] : browse.field === 'batchDir' ? t['sph.batchDir'] : t['paths.output']}`,
               )
             : null,
         ),
@@ -1938,6 +1989,84 @@ window.__ModuleLoader__.load({
             ? h('span', { style: S.ok }, `✔ ${t['sph.configured']}`)
             : h('span', { style: S.err }, t['sph.notConfigured']),
         ),
+        // 备用方案 A：可切换的解析方式（元宝停用 → 换外部接口，不用改代码）
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Field,
+            { label: t['sph.mode'] },
+            h(
+              'select',
+              { style: S.select, value: form.sphMode, onChange: (e) => setForm({ ...form, sphMode: e.target.value }) },
+              h('option', { value: 'builtin' }, t['sph.modeBuiltin']),
+              h('option', { value: 'external' }, t['sph.modeExternal']),
+            ),
+          ),
+        ),
+        form.sphMode === 'external'
+          ? h(
+              'div',
+              { style: S.row },
+              h(
+                Field,
+                { label: t['sph.endpoint'], hint: t['sph.endpointHint'] },
+                h('input', {
+                  style: S.input,
+                  value: form.sphEndpoint,
+                  placeholder: 'http://127.0.0.1:8051/api/v1/parse',
+                  onChange: (e) => setForm({ ...form, sphEndpoint: e.target.value }),
+                }),
+              ),
+            )
+          : null,
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Btn,
+            { onClick: save, disabled: busy !== '' },
+            t['paths.save'],
+          ),
+          h('span', { style: S.hint }, t['env.saveBeforeInstall']),
+        ),
+        // 备用方案 B：本地素材批量转写（零外部依赖）
+        h('div', { style: S.subTitle }, t['sph.batch']),
+        h('div', { style: S.desc }, t['sph.batchDesc']),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Field,
+            { label: t['sph.batchDir'] },
+            h('input', {
+              style: S.input,
+              value: batchDir,
+              placeholder: 'H:\\DSH\\space\\视频号素材',
+              onChange: (e) => setBatchDir(e.target.value),
+            }),
+          ),
+          h(
+            'div',
+            { style: { ...S.row, alignSelf: 'flex-end', paddingBottom: 2 } },
+            h(Btn, { onClick: () => openBrowse('batchDir'), disabled: busy !== '' }, t['browse.pick']),
+          ),
+        ),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Btn,
+            { variant: 'primary', onClick: runBatch, disabled: busy !== '' || !batchDir.trim() },
+            busy === 'batch' ? t['sph.batchStarting'] : t['sph.batchRun'],
+          ),
+          batchResult
+            ? h('span', { style: batchResult.errors?.length ? S.err : S.ok }, batchResult.text)
+            : null,
+        ),
+        batchResult?.errors?.length
+          ? h('div', { style: S.err }, batchResult.errors.map((e) => `${e.file}：${e.error}`).join('；'))
+          : null,
         h(
           'div',
           { style: S.row },

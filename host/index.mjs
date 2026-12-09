@@ -16,7 +16,7 @@ import { distillAndDeliver, readSource } from './distill.mjs'
 import { listSkills, listTargets, removeTarget, saveTarget } from './targets.mjs'
 import { hasApiKey, hasYuanbaoCookie, resolveApiKey, setApiKey, setYuanbaoCookie } from './secrets.mjs'
 import { testConnection } from './llm.mjs'
-import { checkDeps, isAudioVideo, jobStatus, recentJobs, startJob } from './transcribe.mjs'
+import { checkDeps, isAudioVideo, jobStatus, recentJobs, startBatch, startJob } from './transcribe.mjs'
 import { envJob, installEnv, probeEnv } from './env.mjs'
 import { checkUpstream, isStale, readCache } from './upstream.mjs'
 import {
@@ -182,6 +182,8 @@ const OPS = {
     }
   },
   'transcribe.status': async (p) => jobStatus(p?.jobId),
+  // 批量转写：一个目录里的所有音视频逐个转（备用方案 B）。
+  'transcribe.batch': async (p) => startBatch({ targetId: p?.targetId, dir: p?.dir, model: p?.model }),
   // 目录浏览：盘符 + 逐层列目录，供面板选工作区与输出目录。
   'fs.roots': async () => ({ roots: await listRoots() }),
   'fs.list': async (p) => listDir(p?.path, { files: p?.files === true }),

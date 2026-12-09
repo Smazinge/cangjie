@@ -41,6 +41,10 @@ export function defaultSettings() {
     hfEndpoint: '',
     // ffmpeg 压缩包下载源；留空用内置的两个官方构建源，网络慢时可换成镜像。
     ffmpegSource: '',
+    // 视频号解析模式：builtin=内置元宝 Cookie；external=自建解析服务（备用方案）。
+    sphMode: 'builtin',
+    // 外部解析服务地址，如 http://127.0.0.1:8051/api/v1/parse（media-parser）。
+    sphEndpoint: '',
     // 编译/预演时给脚本留的秒数；大书编译会久一些。
     timeoutSeconds: 600,
     // 激活时是否去 GitHub 比对上游版本（只提示，不覆盖）。关掉就完全不发网络请求。
@@ -101,6 +105,8 @@ export function normalizeSettings(input, base = defaultSettings()) {
   if (whisperModel) next.whisperModel = whisperModel
   if (typeof input?.hfEndpoint === 'string') next.hfEndpoint = input.hfEndpoint.trim().replace(/\/+$/, '')
   if (typeof input?.ffmpegSource === 'string') next.ffmpegSource = input.ffmpegSource.trim()
+  if (input?.sphMode === 'builtin' || input?.sphMode === 'external') next.sphMode = input.sphMode
+  if (typeof input?.sphEndpoint === 'string') next.sphEndpoint = input.sphEndpoint.trim()
   if (Number.isFinite(input?.timeoutSeconds)) {
     next.timeoutSeconds = Math.max(30, Math.min(3600, Math.round(input.timeoutSeconds)))
   }

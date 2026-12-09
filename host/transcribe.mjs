@@ -59,8 +59,12 @@ async function downloadSph(url, pythonPath, onProgress) {
   const script = fileURLToPath(new URL('../tools/sph_download.py', import.meta.url))
   const cookie = (process.env.CANGJIE_YUANBAO_COOKIE || '').trim() || (await getYuanbaoCookie())
   await mkdir(DOWNLOAD_DIR, { recursive: true })
-  const args = [script, url, DOWNLOAD_DIR]
-  if (cookie) args.push('--cookie', cookie)
+  const settings = await loadSettings()
+  const mode = settings.sphMode === 'external' ? 'external' : 'builtin'
+  const endpoint = settings.sphEndpoint || process.env.CANGJIE_SPH_ENDPOINT || ''
+  const args = [script, url, DOWNLOAD_DIR, '--mode', mode]
+  if (mode === 'builtin' && cookie) args.push('--cookie', cookie)
+  if (mode === 'external' && endpoint) args.push('--endpoint', endpoint)
   const r = await runStreaming(pythonPath, args, {
     timeoutSeconds: 1800,
     onOutput: (out, err) => onProgress?.(`${tailLine(err) || tailLine(out)}`, null),
@@ -403,6 +407,31 @@ export async function startJob({ targetId, input, model }) {
   })
 
   return { reused: false, job }
+}
+
+/**
+ * 备用方案 B：把一个目录里的所有音视频批量转成逐字稿（零外部依赖）。
+ * 每个文件起一条独立任务，共用同一目标技能的转写脚本与输出目录。
+ */
+export async function startBatch({ targetId, dir, model }) {
+  const folder = isAbsolute(String(dir || '')) ? resolve(String(dir)) : ''
+  if (!folder || !existsSync(folder)) throw new Error(`素材目录不存在：${dir}`)
+  const statInfo = await stat(folder)
+  if (!statInfo.isDirectory()) throw new Error(`不是目录：${folder}`)
+  const names = (await readdir(folder)).filter((n) => isAudioVideo(n)).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+  if (names.length === 0) throw new Error(`目录里没有音视频文件（支持 ${[...AV_EXT].join(' / ')}）：${folder}`)
+
+  const started = []
+  const errors = []
+  for (const name of names) {
+    try {
+      const r = await startJob({ targetId, input: join(folder, name), model })
+      started.push({ file: name, job: r.job })
+    } catch (err) {
+      errors.push({ file: name, error: String(err?.message || err) })
+    }
+  }
+  return { dir: folder, total: names.length, started, errors }
 }
 
 /** 查任务状态；内存里没有就读磁盘（进程重启过）。 */

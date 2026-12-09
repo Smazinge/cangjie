@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""仓颉 · 微信视频号（sph 分享链接）解析下载器。
+"""仓颉 · 微信视频号（sph 分享链接）解析下载器，双模式。
 
-只依赖 requests（本机 python 已有）。解析逻辑来自 MIT 项目 ucmao/media-parser
-的 wechat_channels_parser：元宝登录态换临时 token → 视频号 feed 接口取无水印
-直链 → 下载。匿名接口拿不到视频直链（实测 401），因此必须有元宝 Cookie。
+模式一（默认，--mode builtin）：元宝 Cookie 换 token → 视频号 feed 接口取直链 → 下载。
+  逻辑来自 MIT 项目 ucmao/media-parser 的 wechat_channels_parser；匿名接口实测 401，
+  因此必须有元宝 Cookie。
+
+模式二（--mode external）：调用用户自建的本地解析服务（如 media-parser、
+  wx_channels_download 的 HTTP 接口）拿视频直链再下载。元宝停用时只需把设置里的
+  解析接口指向自己的服务，不用改插件代码。
+  接口约定：GET <endpoint>?url=<sph链接>  →  JSON，视频直链取 data.video_url / video_url / url。
 
 用法：
-  python sph_download.py "<sph链接或weixin.qq.com/sph/xxx>" "<输出目录>" [--cookie "hy_user=...; hy_token=..."]
+  python sph_download.py "<sph链接>" "<输出目录>" [--mode builtin|external]
+      [--cookie "hy_user=...; hy_token=..."] [--endpoint "http://127.0.0.1:8051/api/v1/parse"]
 
 输出（stdout 最后一行 JSON）：
   {"ok": true, "file": "绝对路径", "title": "...", "author": "...", "bytes": 123}
   {"ok": false, "error": "原始错误"}
-Cookie 也可走环境变量 CANGJIE_YUANBAO_COOKIE，优先级高于 --cookie。
+Cookie 也可走环境变量 CANGJIE_YUANBAO_COOKIE；接口也可走 CANGJIE_SPH_ENDPOINT。
 """
 
 import json
@@ -102,30 +108,53 @@ def yuanbao_token(session, url, cookie):
     return token, eid
 
 
-def parse(session, url, cookie):
-    sid = short_uri(url)
-    if cookie:
-        try:
-            token, eid = yuanbao_token(session, url, cookie)
-            referer = FEED_PAGE + "?" + urllib.parse.urlencode({
-                "entry_card_type": 48, "comment_scene": 39, "appid": 0,
-                "token": token, "entry_scene": 0, "eid": eid,
-            })
-            result = feed_info(
-                session,
-                {"baseReq": {"generalToken": token}, "exportId": eid},
-                referer,
-                FEED_PAGE,
-            )
-            return result
-        except Exception as exc:
-            # Cookie 失效：明确报错，不静默退化到匿名（匿名本来就取不到视频）
-            raise SphError("元宝解析失败：%s" % str(exc)[:300])
-    # 匿名兜底：只能拿作者信息，取不到视频直链，直接给出可操作提示
-    raise SphError("没有配置元宝 Cookie；匿名接口拿不到视频直链。请在面板「视频号 Cookie」里填 hy_user 与 hy_token（建议用闲置小号）")
+def parse_builtin(session, url, cookie):
+    """内置模式：元宝 Cookie 换 token → feed 接口拿直链。"""
+    short_uri(url)  # 先校验链接
+    if not cookie:
+        raise SphError("没有配置元宝 Cookie；匿名接口拿不到视频直链。请在面板「视频号 Cookie」里填 hy_user 与 hy_token（建议用闲置小号），或改用外部解析接口模式")
+    try:
+        token, eid = yuanbao_token(session, url, cookie)
+        referer = FEED_PAGE + "?" + urllib.parse.urlencode({
+            "entry_card_type": 48, "comment_scene": 39, "appid": 0,
+            "token": token, "entry_scene": 0, "eid": eid,
+        })
+        return feed_info(
+            session,
+            {"baseReq": {"generalToken": token}, "exportId": eid},
+            referer,
+            FEED_PAGE,
+        )
+    except SphError:
+        raise
+    except Exception as exc:
+        raise SphError("元宝解析失败：%s" % str(exc)[:300])
+
+
+def parse_external(session, url, endpoint):
+    """外部模式：调本地解析服务拿直链。响应兼容 media-parser 的 data.video_url。"""
+    if not endpoint:
+        raise SphError("外部解析模式需要先在设置里填「视频号解析接口」地址（例如 http://127.0.0.1:8051/api/v1/parse）")
+    sep = "&" if "?" in endpoint else "?"
+    target = "%s%surl=%s" % (endpoint, sep, urllib.parse.quote(url, safe=""))
+    r = session.get(target, headers={"User-Agent": UA, "Accept": "application/json"}, timeout=120)
+    if r.status_code != 200:
+        raise SphError("外部解析服务返回 HTTP %s：%s" % (r.status_code, r.text[:200]))
+    data = r.json()
+    node = (data.get("data") if isinstance(data.get("data"), dict) else None) or data
+    video_url = node.get("video_url") or node.get("url")
+    if not video_url:
+        images = node.get("image_list") or []
+        raise SphError("外部解析服务没返回视频直链（可能是图文，图片 %d 张）" % len(images))
+    title = node.get("title") or ""
+    author = (node.get("author") or {}).get("nickname") if isinstance(node.get("author"), dict) else ""
+    return {"video_url": video_url, "title": title, "author": author or "", "description": ""}
 
 
 def normalize(result):
+    """内置模式结果 → 统一结构；外部模式已经是统一结构，直接返回。"""
+    if "video_url" in result and "feedInfo" not in str(result):
+        return result  # 外部模式
     data = result.get("data") or {}
     feed = data.get("feedInfo") or {}
     author = data.get("authorInfo") or {}
@@ -153,20 +182,25 @@ def safe_name(text, maxlen=60):
     return name[:maxlen] or "sph_video"
 
 
+def arg(name, default=""):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv and sys.argv.index(name) + 1 < len(sys.argv) else default
+
+
 def main():
     if len(sys.argv) < 3:
-        emit({"ok": False, "error": "用法：sph_download.py <sph链接> <输出目录> [--cookie ...]"})
+        emit({"ok": False, "error": "用法：sph_download.py <sph链接> <输出目录> [--mode builtin|external] [--cookie ...] [--endpoint ...]"})
         return
     url, outdir = sys.argv[1], sys.argv[2]
-    cookie = os.environ.get("CANGJIE_YUANBAO_COOKIE", "").strip()
-    if "--cookie" in sys.argv:
-        i = sys.argv.index("--cookie")
-        if i + 1 < len(sys.argv):
-            cookie = sys.argv[i + 1].strip()
+    mode = arg("--mode", "builtin") or "builtin"
+    cookie = os.environ.get("CANGJIE_YUANBAO_COOKIE", "").strip() or arg("--cookie")
+    endpoint = os.environ.get("CANGJIE_SPH_ENDPOINT", "").strip() or arg("--endpoint")
     try:
         os.makedirs(outdir, exist_ok=True)
         session = requests.Session()
-        info = normalize(parse(session, url, cookie))
+        if mode == "external":
+            info = normalize(parse_external(session, url, endpoint))
+        else:
+            info = normalize(parse_builtin(session, url, cookie))
         r = session.get(info["video_url"], headers={"Referer": FEED_PAGE, "User-Agent": UA}, timeout=300, stream=True)
         r.raise_for_status()
         fname = safe_name(info["title"] or info["author"]) + ".mp4"
@@ -179,7 +213,7 @@ def main():
                     n += len(chunk)
         if n == 0:
             raise SphError("下载到 0 字节")
-        emit({"ok": True, "file": path, "title": info["title"], "author": info["author"], "bytes": n})
+        emit({"ok": True, "file": path, "title": info["title"], "author": info["author"], "bytes": n, "mode": mode})
     except Exception as exc:
         emit({"ok": False, "error": str(exc)[:500]})
 
