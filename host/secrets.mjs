@@ -28,6 +28,35 @@ export async function getApiKey() {
   return typeof key === 'string' && key.trim() ? key.trim() : ''
 }
 
+/** 视频号解析用的元宝 Cookie；与模型密钥同库不同键，同样只进不出。 */
+export async function getYuanbaoCookie() {
+  const stored = await readJson(SECRETS_FILE)
+  const value = stored?.yuanbaoCookie
+  return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
+/** 是否已配置元宝 Cookie（给面板显示，不回显明文）。 */
+export async function hasYuanbaoCookie() {
+  return (await getYuanbaoCookie()) !== ''
+}
+
+/**
+ * 写/清元宝 Cookie。空字符串表示保持不变；null 表示清除。
+ * 环境变量 CANGJIE_YUANBAO_COOKIE 优先，设置了就不再读文件。
+ */
+export async function setYuanbaoCookie(value) {
+  const current = (await readJson(SECRETS_FILE)) ?? {}
+  if (value === null) delete current.yuanbaoCookie
+  else if (typeof value === 'string' && value.trim()) current.yuanbaoCookie = value.trim()
+  else return { changed: false, configured: await hasYuanbaoCookie() }
+  await mkdir(HOME, { recursive: true })
+  const tmp = `${SECRETS_FILE}.${process.pid}.tmp`
+  await writeFile(tmp, `${JSON.stringify(current, null, 2)}\n`, 'utf8')
+  try { await chmod(tmp, 0o600) } catch { /* Windows 无权限位语义 */ }
+  await rename(tmp, SECRETS_FILE)
+  return { changed: true, configured: await hasYuanbaoCookie() }
+}
+
 /** 是否已配置（给面板显示，不泄漏值）。 */
 export async function hasApiKey() {
   return (await getApiKey()) !== ''

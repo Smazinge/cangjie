@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
       'tr.running': '转写中，可以先去忙别的，页面会自动刷新',
       'tr.done': '转写完成',
       'tr.reused': '这个媒体已经转过了，直接复用了已有逐字稿',
-      'tr.linkHint': '贴的是视频链接时，先用 yt-dlp 把视频下到本地再转写（下载进度也会显示）。视频号这类不开放接口的平台下不了，仍需先存成本地文件。',
+      'tr.linkHint': '贴视频链接时先下载到本地再转写，进度会显示。视频号链接（weixin.qq.com/sph/…）走专用解析：需先在下面配好元宝 Cookie；其他平台用 yt-dlp。',
       'tr.downloading': '下载视频中，可以先去忙别的，页面会自动刷新',
       'dist.title': '蒸馏投递',
       'dist.desc': '选一份资料，蒸馏出「开头」和「问题」，直接写进目标技能的工作区，以后那个技能就能调用。写盘前自动备份，重复问题自动跳过。',
@@ -225,6 +225,14 @@ window.__ModuleLoader__.load({
       'env.stepFailed': '失败',
       'env.saveBeforeInstall': '配置前先保存了设置',
       'env.tip': '机器上已经有一套的，把运行时目录和 Python 指到现有的那份就行，已就绪的项会自动跳过，不会重下。',
+      'sph.title': '视频号链接转写（Cookie）',
+      'sph.desc': '贴 weixin.qq.com/sph/… 链接要用元宝 Cookie 换视频直链。登录 https://yuanbao.tencent.com → F12 → Application → Cookies，取 hy_user 与 hy_token 两项，拼成 hy_user=值; hy_token=值 填进去（建议用闲置小号）。Cookie 只存本机密钥文件，界面不回显。',
+      'sph.configured': '已配置 Cookie（可直接使用视频号链接）',
+      'sph.notConfigured': '未配置：视频号链接会解析失败，其他平台不受影响',
+      'sph.save': '保存 Cookie',
+      'sph.clear': '清除',
+      'sph.saved': 'Cookie 已保存（不回显）',
+      'sph.cleared': 'Cookie 已清除',
       'scripts.title': '把整理好的资料编译成技能',
       'scripts.desc':
         '这一步不提炼内容，只做加工：把你已经整理好的资料（能力清单 + 能力卡）编译成一个能安装调用的技能。书、视频、播客、课程、访谈都可以，不必是书。还没整理资料的，用上面的「蒸馏投递」。',
@@ -318,7 +326,7 @@ window.__ModuleLoader__.load({
       'tr.running': 'Transcribing — you can leave this page, it refreshes itself',
       'tr.done': 'Transcription finished',
       'tr.reused': 'This media was already transcribed; reused the existing transcript',
-      'tr.linkHint': 'If you pasted a video link, yt-dlp downloads it locally first (progress is shown). Platforms without an open interface, such as WeChat Channels, still need a local file.',
+      'tr.linkHint': 'Video links are downloaded locally first, then transcribed (progress shown). WeChat Channels links (weixin.qq.com/sph/…) use a dedicated resolver that needs the Yuanbao cookie configured below; other sites use yt-dlp.',
       'tr.downloading': 'Downloading the video — you can leave this page, it refreshes itself',
       'dist.title': 'Distill and deliver',
       'dist.desc': 'Pick a source, distill its openings and questions, and write them into the target skill’s workspace so that skill can use them later. Files are backed up first; duplicates are skipped.',
@@ -425,6 +433,14 @@ window.__ModuleLoader__.load({
       'env.stepFailed': 'Failed',
       'env.saveBeforeInstall': 'Settings saved before setup',
       'env.tip': 'If this machine already has the runtime, point the folder and Python at it — ready items are skipped, nothing is downloaded again.',
+      'sph.title': 'WeChat Channels links (cookie)',
+      'sph.desc': 'weixin.qq.com/sph/… links need a Yuanbao cookie to resolve the video. Log into https://yuanbao.tencent.com → F12 → Application → Cookies, take hy_user and hy_token, and enter them as hy_user=VALUE; hy_token=VALUE (use a spare account). The cookie stays in the local secrets file and is never echoed back.',
+      'sph.configured': 'Cookie configured (Channels links ready)',
+      'sph.notConfigured': 'Not configured: Channels links will fail; other sites are unaffected',
+      'sph.save': 'Save cookie',
+      'sph.clear': 'Clear',
+      'sph.saved': 'Cookie saved (not echoed)',
+      'sph.cleared': 'Cookie cleared',
       'scripts.title': 'Compile prepared material into a skill',
       'scripts.desc':
         'This step does not extract anything — it builds a skill you can install from material you already prepared (capability list + cards). Books, videos, podcasts, courses and interviews all work. Use “Distill and deliver” above if you have not prepared anything yet.',
@@ -663,6 +679,8 @@ window.__ModuleLoader__.load({
       const [envProbe, setEnvProbe] = React.useState(null)
       const [envJobState, setEnvJobState] = React.useState(null)
       const [envModel, setEnvModel] = React.useState('medium')
+      const [sphCookie, setSphCookie] = React.useState('')
+      const [sphConfigured, setSphConfigured] = React.useState(false)
       const [meta, setMeta] = React.useState(null)
       const [pack, setPack] = React.useState('')
       const [outputMode, setOutputMode] = React.useState('auto')
@@ -713,6 +731,7 @@ window.__ModuleLoader__.load({
             checkUpdates: data.settings.checkUpdates !== false,
           })
           setEnvModel(data.settings.whisperModel || 'medium')
+          setSphConfigured(data.yuanbao?.configured === true)
           // 探测要跑 python / ffmpeg，别挡住面板首屏：发出去就返回
           void rpc('env.runtime', {}, 120000)
             .then(setEnvProbe)
@@ -860,6 +879,21 @@ window.__ModuleLoader__.load({
           setNotice({ kind: 'ok', text: t['env.saveBeforeInstall'] })
           const r = await rpc('env.install', { model: envModel, force: force === true }, 120000)
           setEnvJobState(r.job)
+        })
+
+      // 视频号 Cookie：只写不读，输入框留空=不改；保存后只回「是否已配置」
+      const saveSphCookie = () =>
+        guard('sphsave', async () => {
+          const r = await rpc('yuanbao.writeCookie', { cookie: sphCookie })
+          setSphConfigured(r.configured)
+          setSphCookie('')
+          setNotice({ kind: 'ok', text: t['sph.saved'] })
+        })
+      const clearSphCookie = () =>
+        guard('sphclear', async () => {
+          const r = await rpc('yuanbao.clearCookie')
+          setSphConfigured(r.configured)
+          setNotice({ kind: 'ok', text: t['sph.cleared'] })
         })
 
       const runScript = (subcommand, params) =>
@@ -1872,6 +1906,37 @@ window.__ModuleLoader__.load({
               onChange: (e) => setForm({ ...form, ffmpegSource: e.target.value }),
             }),
           ),
+        ),
+        // 视频号 Cookie：只写不回显，状态只有「已配置 / 未配置」
+        h('div', { style: S.subTitle }, t['sph.title']),
+        h('div', { style: S.desc }, t['sph.desc']),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Field,
+            { label: t['sph.save'], hint: t['sph.desc'] },
+            h('input', {
+              style: S.input,
+              type: 'password',
+              value: sphCookie,
+              placeholder: 'hy_user=…; hy_token=…',
+              onChange: (e) => setSphCookie(e.target.value),
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { style: S.row },
+          h(
+            Btn,
+            { variant: 'primary', onClick: saveSphCookie, disabled: busy !== '' || !sphCookie.trim() },
+            t['sph.save'],
+          ),
+          h(Btn, { onClick: clearSphCookie, disabled: busy !== '' || !sphConfigured }, t['sph.clear']),
+          sphConfigured
+            ? h('span', { style: S.ok }, `✔ ${t['sph.configured']}`)
+            : h('span', { style: S.err }, t['sph.notConfigured']),
         ),
         h(
           'div',

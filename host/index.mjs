@@ -14,7 +14,7 @@ import { doctor, runCommand, runScript, skillPreview } from './runner.mjs'
 import { listDir, listRoots, probeDir } from './fsbrowse.mjs'
 import { distillAndDeliver, readSource } from './distill.mjs'
 import { listSkills, listTargets, removeTarget, saveTarget } from './targets.mjs'
-import { hasApiKey, resolveApiKey, setApiKey } from './secrets.mjs'
+import { hasApiKey, hasYuanbaoCookie, resolveApiKey, setApiKey, setYuanbaoCookie } from './secrets.mjs'
 import { testConnection } from './llm.mjs'
 import { checkDeps, isAudioVideo, jobStatus, recentJobs, startJob } from './transcribe.mjs'
 import { envJob, installEnv, probeEnv } from './env.mjs'
@@ -117,6 +117,7 @@ const OPS = {
         configured: await hasApiKey(),
         keySource: (await resolveApiKey()).source,
       },
+      yuanbao: { configured: await hasYuanbaoCookie() },
     }
   },
   'settings.write': async (p) => persistSettings(hostCtx, p),
@@ -143,6 +144,15 @@ const OPS = {
     return { configured: await hasApiKey(), keySource: (await resolveApiKey()).source }
   },
   'model.test': async (p) => testConnection({ baseUrl: p?.baseUrl, model: p?.model, apiKey: p?.apiKey }),
+  // 视频号 Cookie：只进不出，读接口只回「是否已配置」。
+  'yuanbao.writeCookie': async (p) => {
+    const r = await setYuanbaoCookie(p?.cookie === '' ? undefined : (p?.cookie ?? undefined))
+    return { configured: r.configured }
+  },
+  'yuanbao.clearCookie': async () => {
+    await setYuanbaoCookie(null)
+    return { configured: await hasYuanbaoCookie() }
+  },
   'targets.list': async () => ({ targets: await listTargets() }),
   // 目标管理：列技能、新建/覆盖清单、删除清单。
   'targets.skills': async () => ({ skills: await listSkills() }),

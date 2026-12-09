@@ -67,8 +67,21 @@
 下载进度写在同一条任务记录里，面板照常轮询；失败保留 yt-dlp 原始报错。
 
 - 支持 yt-dlp 覆盖的平台（B 站、YouTube 等，抖音视版本而定）。
-- 微信视频号这类不开放接口的平台下不了，报错会说明「仍需先存成本地文件」。
+- 微信视频号（`weixin.qq.com/sph/…`）走专用解析：在面板「视频号链接转写（Cookie）」
+  里填一次腾讯元宝 Cookie（`hy_user=…; hy_token=…`，建议用闲置小号），之后贴 sph 链接就能
+  直接转写。原理是元宝登录态换临时 token → 视频号 feed 接口取无水印直链 → 下载 → 转写。
+  Cookie 只存本机 `secrets.json`，界面永不回显；失效会把元宝原始错误显示出来。
+- 匿名接口拿不到视频直链（官方 feed 接口实测 401），所以 Cookie 是必需项，不是可选项。
 - 直接把视频链接当资料源去蒸馏时，抓回空壳会明确提示改用「开始转写」。
+
+## 视频号 Cookie 的取得方式
+
+1. 浏览器登录 `https://yuanbao.tencent.com/`（建议闲置小号）。
+2. `F12` → Application → Cookies → 找到 `hy_user` 与 `hy_token`。
+3. 拼成 `hy_user=值; hy_token=值`，填进面板「视频号链接转写（Cookie）」保存。
+4. 之后在资料源贴 `https://weixin.qq.com/sph/xxx` → 开始转写，逐字稿照常回填。
+
+解析脚本 `tools/sph_download.py` 只依赖 requests，逻辑参考 MIT 项目 ucmao/media-parser。
 
 ## 更新上游
 

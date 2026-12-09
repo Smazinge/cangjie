@@ -11,10 +11,12 @@ import { spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { HOME, loadSettings } from './store.mjs'
 import { getTarget } from './targets.mjs'
 import { probeModel, resolveRuntime } from './env.mjs'
+import { getYuanbaoCookie } from './secrets.mjs'
 
 const JOBS_DIR = join(HOME, 'jobs')
 const AV_EXT = new Set(['.mp4', '.mov', '.m4a', '.mp3', '.wav', '.aac', '.flac', '.mkv', '.avi', '.webm', '.ogg', '.wmv', '.m4v'])
@@ -45,6 +47,33 @@ export async function transcribeSpec(targetId) {
 /** 是不是「在线视频/音频页」的链接。 */
 export function isVideoUrl(text) {
   return /^https?:\/\//i.test(String(text || '').trim())
+}
+
+/** 是不是微信视频号分享链接（走专用解析，不用 yt-dlp）。 */
+export function isSphUrl(text) {
+  return /^https?:\/\/(?:weixin\.qq\.com\/sph\/|channels\.weixin\.qq\.com\/)/i.test(String(text || '').trim())
+}
+
+/** 视频号专用下载：元宝 Cookie 换 token → feed 接口取直链 → 下载。 */
+async function downloadSph(url, pythonPath, onProgress) {
+  const script = fileURLToPath(new URL('../tools/sph_download.py', import.meta.url))
+  const cookie = (process.env.CANGJIE_YUANBAO_COOKIE || '').trim() || (await getYuanbaoCookie())
+  await mkdir(DOWNLOAD_DIR, { recursive: true })
+  const args = [script, url, DOWNLOAD_DIR]
+  if (cookie) args.push('--cookie', cookie)
+  const r = await runStreaming(pythonPath, args, {
+    timeoutSeconds: 1800,
+    onOutput: (out, err) => onProgress?.(`${tailLine(err) || tailLine(out)}`, null),
+  })
+  const last = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).reverse().find((l) => l.startsWith('{'))
+  let parsed = null
+  try { parsed = last ? JSON.parse(last) : null } catch { /* 非 JSON 行 */ }
+  if (parsed && parsed.ok && parsed.file && existsSync(parsed.file)) {
+    onProgress?.(`已下载视频号：${parsed.title || basename(parsed.file)}`, parsed.file)
+    return parsed.file
+  }
+  const reason = parsed?.error || tailLine(r.err) || `退出码 ${r.code}`
+  throw new Error(`视频号解析失败：${reason}`)
 }
 
 /** 下载目录：链接进来的媒体先落这里，再交给转写脚本。 */
@@ -267,11 +296,18 @@ export async function startJob({ targetId, input, model }) {
     }
     await writeJob(job)
     try {
-      media = await downloadMedia(raw, spec.python, (tail, file) => {
-        job.logTail = tail.slice(-2000)
-        if (file) job.media = file
-        void writeJob(job)
-      })
+      media = isSphUrl(raw)
+        ? await downloadSph(raw, spec.python, (tail, file) => {
+            job.logTail = tail.slice(-2000)
+            if (file) job.media = file
+            job.note = '视频号已下载，开始转写'
+            void writeJob(job)
+          })
+        : await downloadMedia(raw, spec.python, (tail, file) => {
+            job.logTail = tail.slice(-2000)
+            if (file) job.media = file
+            void writeJob(job)
+          })
     } catch (err) {
       job.state = 'failed'
       job.error = String(err?.message || err)
