@@ -2091,11 +2091,11 @@ window.__ModuleLoader__.load({
         h('div', { style: S.cardTitle }, t['section.title']),
         h('div', { style: S.desc }, t['section.desc']),
         distillCard,
+        scriptsCard,
         updateCard,
         pathsCard,
         doctorCard,
         envCard,
-        scriptsCard,
         skillCard,
       )
     }
