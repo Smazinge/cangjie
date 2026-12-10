@@ -98,6 +98,31 @@
 
 解析脚本 `tools/sph_download.py` 只依赖 requests，逻辑参考 MIT 项目 ucmao/media-parser。
 
+## 蒸馏用哪个模型
+
+默认**复用 DSH 宿主模型**——插件通过 `ctx.inject(['llm','agentDefaultModel'])` 拿到宿主
+当前的 provider/model，直接调 `ctx.llm.stream()`。不用填地址、不用填密钥、不走你自己的
+API 额度。面板「模型连接 → 模型来源」显示 `✔ 宿主模型可用：<provider> / <model>` 即已接上。
+
+需要独立端点时切到「直连接口」，填 OpenAI 兼容地址（到 `/v1` 层）、模型名与密钥。
+
+**改这块前必读的三条坑**（都实际踩过）：
+
+1. **消息 `content` 必须是 ContentBlock 数组**：`[{type:'text',text:'…'}]`。传字符串会让
+   适配器在 `content.some(...)` 处崩掉，整条流以 `reason.kind='error'` 结束、一个
+   text-delta 都收不到。直连 HTTP 那条路仍用字符串，两者格式不同，别一起改。
+2. **流 chunk 有两种形态**：裸 chunk 与 `{time, chunk}` 包装。取法：
+   `item?.chunk ?? item`。只按裸 chunk 解会全部读不到。
+3. **`finish.reason` 是对象**：真实失败原因在 `reason.failure.message`，只取 `kind`
+   就只能看到 `finish=error`，无法定位。
+
+诊断探针 `model.hostProbe`（RPC）会打印真实 chunk 结构。**注意探针自己也构造 messages**，
+改主流程时忘了改探针，会出现「探针报错但主流程正常」的假象——曾因此误判功能没修好。
+
+验证必须走真实链路：`model.test`（应返回 `reply:"可用"`）→ 端到端 `distill.run` → 回读
+`提问库.md` / `开头库.md` 是否真的写入。**只在模拟 ctx 上跑通不算通**；宿主模块改动
+必须重启 DSH 才生效。
+
 ## 更新上游
 
 技能是**打包快照**，不是软链，所以仓库更新后要重新同步一次：
