@@ -262,6 +262,39 @@ async function downloadToFile(url, dest, onProgress) {
   return { bytes: received, total }
 }
 
+/**
+ * 只补 ffprobe（ffmpeg 已在）。下载官方包、只取 ffprobe.exe 落到 bin，
+ * 不动已有的 ffmpeg.exe；失败不致命——转写脚本已支持 ffprobe 缺失时降级。
+ */
+async function fillFfprobe(paths, settings, job) {
+  const zip = join(HOME, 'cache', `ffprobe-${process.pid}.zip`)
+  await mkdir(join(HOME, 'cache'), { recursive: true })
+  const custom = String(settings.ffmpegSource || '').trim()
+  const sources = custom ? [{ url: custom, label: '自定义源' }, ...FFMPEG_SOURCES] : FFMPEG_SOURCES
+  let lastError = null
+  for (const source of sources) {
+    try {
+      mark(job, 'ffmpeg', 'running', `下载 ${source.label}…`, { received: 0, total: 0 })
+      await downloadToFile(source.url, zip, (received, total) => {
+        stepOf(job, 'ffmpeg').detail = `下载 ${source.label}：${mb(received)}${total ? ` / ${mb(total)}` : ''}`
+        if (total) stepOf(job, 'ffmpeg').progress = { received, total }
+        schedulePersist()
+      })
+      mark(job, 'ffmpeg', 'running', '解压并取出 ffprobe…')
+      await extractFfmpeg(zip, join(HOME, 'cache'), paths.bin)
+      const probe = await probeFfmpeg(paths.ffprobe)
+      if (probe.ok) return mark(job, 'ffmpeg', 'done', `已补齐 ffprobe：${paths.bin}`)
+      lastError = new Error('解压后 ffprobe 仍不可执行')
+    } catch (err) {
+      lastError = err
+    } finally {
+      await rm(zip, { force: true }).catch(() => {})
+    }
+  }
+  // 补不齐不算失败：转写脚本对 ffprobe 缺失已降级处理
+  mark(job, 'ffmpeg', 'done', `ffmpeg 可用，ffprobe 未补齐（${lastError?.message || '未知错误'}）；转写仍可进行`)
+}
+
 /** 解压 zip 并挑出 ffmpeg/ffprobe：优先 bsdtar，失败退回 PowerShell Expand-Archive。 */
 async function extractFfmpeg(zipFile, workDir, binDir) {
   const out = join(workDir, 'ffmpeg')
@@ -362,9 +395,14 @@ export async function installEnv(options = {}) {
       // 3) ffmpeg / ffprobe
       if (wanted('ffmpeg')) {
         const haveFfmpeg = existsSync(paths.ffmpeg)
-        if (haveFfmpeg && !options.force) {
-          const note = existsSync(paths.ffprobe) ? '' : '；ffprobe 缺，时长改用 ffmpeg 解析（可选）'
-          mark(job, 'ffmpeg', 'done', `已存在：${paths.ffmpeg}${note}`)
+        const haveFfprobe = existsSync(paths.ffprobe)
+        // ffmpeg 在但 ffprobe 缺失也要补齐：部分技能脚本会硬调 ffprobe，
+        // 缺了会在转写时抛 FileNotFoundError（WinError 2）。
+        if (haveFfmpeg && haveFfprobe && !options.force) {
+          mark(job, 'ffmpeg', 'done', `已存在：${paths.bin}`)
+        } else if (haveFfmpeg && !haveFfprobe && !options.force) {
+          mark(job, 'ffmpeg', 'running', '补齐 ffprobe（复用已下载的 ffmpeg 包或重新下载）…')
+          await fillFfprobe(paths, settings, job)
         } else {
           mark(job, 'ffmpeg', 'running', '下载 ffmpeg…')
           const zip = join(HOME, 'cache', `ffmpeg-${process.pid}.zip`)
