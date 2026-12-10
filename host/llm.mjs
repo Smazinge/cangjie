@@ -61,7 +61,12 @@ async function chatViaHost(messages, opts) {
   const params = {
     provider: hostLlm.provider,
     model: hostLlm.model,
-    messages: rest.map((m) => ({ role: m.role, content: m.content })),
+    // 宿主要求 content 是 ContentBlock 数组，不是字符串 —— 传字符串会让
+    // 适配器在 content.some(...) 处崩掉，流以 finish.reason.kind='error' 结束。
+    messages: rest.map((m) => ({
+      role: m.role,
+      content: typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content,
+    })),
     temperature: opts.temperature ?? 0.2,
     ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
   }
@@ -70,6 +75,7 @@ async function chatViaHost(messages, opts) {
   let text = ''
   let usage = null
   let reason = ''
+  let failureText = ''
   let sawChunk = false
   const stream = hostLlm.llm.stream(params)
   for await (const item of stream) {
@@ -86,11 +92,17 @@ async function chatViaHost(messages, opts) {
     } else if (chunk.type === 'usage') usage = chunk.usage
     else if (chunk.type === 'finish') {
       const r = chunk.reason
-      reason = typeof r === 'string' ? r : (r?.kind ?? JSON.stringify(r ?? ''))
+      reason = typeof r === 'string' ? r : (r?.kind ?? 'unknown')
+      // 失败原因常在 reason.failure.message；留给面板显示，别只报 kind
+      if (r && typeof r === 'object' && r.failure?.message) failureText = String(r.failure.message)
     }
   }
   if (!sawChunk) throw new Error('宿主模型没有返回任何流数据（ctx.llm.stream 为空）')
-  if (!text.trim()) throw new Error(`宿主模型没有返回文本内容（finish=${reason || '未知'}）`)
+  if (!text.trim()) {
+    throw new Error(
+      `宿主模型没有返回文本内容（finish=${reason || '未知'}${failureText ? `：${failureText}` : ''}）`,
+    )
+  }
   return { content: text, usage, model: hostLlm.model }
 }
 
