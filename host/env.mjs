@@ -267,8 +267,9 @@ async function downloadToFile(url, dest, onProgress) {
  * 不动已有的 ffmpeg.exe；失败不致命——转写脚本已支持 ffprobe 缺失时降级。
  */
 async function fillFfprobe(paths, settings, job) {
-  const zip = join(HOME, 'cache', `ffprobe-${process.pid}.zip`)
-  await mkdir(join(HOME, 'cache'), { recursive: true })
+  const tmpDir = join(paths.dir, '.downloads')
+  const zip = join(tmpDir, `ffprobe-${process.pid}.zip`)
+  await mkdir(tmpDir, { recursive: true })
   const custom = String(settings.ffmpegSource || '').trim()
   const sources = custom ? [{ url: custom, label: '自定义源' }, ...FFMPEG_SOURCES] : FFMPEG_SOURCES
   let lastError = null
@@ -281,7 +282,7 @@ async function fillFfprobe(paths, settings, job) {
         schedulePersist()
       })
       mark(job, 'ffmpeg', 'running', '解压并取出 ffprobe…')
-      await extractFfmpeg(zip, join(HOME, 'cache'), paths.bin)
+      await extractFfmpeg(zip, tmpDir, paths.bin)
       const probe = await probeFfmpeg(paths.ffprobe)
       if (probe.ok) return mark(job, 'ffmpeg', 'done', `已补齐 ffprobe：${paths.bin}`)
       lastError = new Error('解压后 ffprobe 仍不可执行')
@@ -405,8 +406,9 @@ export async function installEnv(options = {}) {
           await fillFfprobe(paths, settings, job)
         } else {
           mark(job, 'ffmpeg', 'running', '下载 ffmpeg…')
-          const zip = join(HOME, 'cache', `ffmpeg-${process.pid}.zip`)
-          await mkdir(join(HOME, 'cache'), { recursive: true })
+          const tmpDir = join(paths.dir, '.downloads')
+          const zip = join(tmpDir, `ffmpeg-${process.pid}.zip`)
+          await mkdir(tmpDir, { recursive: true })
           let lastError = null
           let ok = false
           const custom = String(settings.ffmpegSource || '').trim()
@@ -420,7 +422,7 @@ export async function installEnv(options = {}) {
                 schedulePersist()
               })
               mark(job, 'ffmpeg', 'running', `解压 ${source.label}（${mb(got.bytes)}）…`)
-              await extractFfmpeg(zip, join(HOME, 'cache'), paths.bin)
+              await extractFfmpeg(zip, tmpDir, paths.bin)
               ok = true
               break
             } catch (err) {
