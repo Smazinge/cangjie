@@ -22,6 +22,23 @@ export function attachHostLlm(binding) {
   hostLlm = binding
 }
 
+/** 诊断：抓一次原始 chunk 结构，用于排查适配器格式差异。 */
+export async function probeHostStream() {
+  if (!hostLlm) throw new Error('宿主模型不可用：ctx.llm 未注入')
+  const out = []
+  const stream = hostLlm.llm.stream({
+    provider: hostLlm.provider, model: hostLlm.model,
+    messages: [{ role: 'user', content: '只回两个字：可用' }],
+    temperature: 0, maxTokens: 32,
+  })
+  let n = 0
+  for await (const item of stream) {
+    if (n++ >= 12) break
+    out.push({ kind: item && item.chunk ? 'wrapped' : 'bare', type: item?.type ?? item?.chunk?.type ?? '?', sample: JSON.stringify(item).slice(0, 200) })
+  }
+  return { provider: hostLlm.provider, model: hostLlm.model, chunks: out }
+}
+
 /** 当前是否可用宿主模型（面板显示用）。 */
 export function hostLlmInfo() {
   if (!hostLlm) return { available: false, provider: '', model: '' }
@@ -53,13 +70,27 @@ async function chatViaHost(messages, opts) {
   let text = ''
   let usage = null
   let reason = ''
+  let sawChunk = false
   const stream = hostLlm.llm.stream(params)
-  for await (const chunk of stream) {
-    if (chunk.type === 'text-delta') text += chunk.text
-    else if (chunk.type === 'usage') usage = chunk.usage
-    else if (chunk.type === 'finish') reason = chunk.reason
+  for await (const item of stream) {
+    // 运行时可能发裸 chunk，也可能发 { time, chunk } 包装（compact 路径）。
+    // 两种都接：取 item.chunk 优先，否则把 item 本身当 chunk。
+    const chunk = item && typeof item === 'object' && item.chunk && typeof item.chunk === 'object' ? item.chunk : item
+    if (!chunk || typeof chunk !== 'object') continue
+    sawChunk = true
+    if (chunk.type === 'text-delta') text += chunk.text ?? ''
+    else if (chunk.type === 'block-end') {
+      // 有些适配器只在 block-end 里给完整文本块
+      const block = chunk.block
+      if (block?.type === 'text' && typeof block.text === 'string' && !text.trim()) text = block.text
+    } else if (chunk.type === 'usage') usage = chunk.usage
+    else if (chunk.type === 'finish') {
+      const r = chunk.reason
+      reason = typeof r === 'string' ? r : (r?.kind ?? JSON.stringify(r ?? ''))
+    }
   }
-  if (!text.trim()) throw new Error(`宿主模型没有返回内容（finish=${reason || '未知'}）`)
+  if (!sawChunk) throw new Error('宿主模型没有返回任何流数据（ctx.llm.stream 为空）')
+  if (!text.trim()) throw new Error(`宿主模型没有返回文本内容（finish=${reason || '未知'}）`)
   return { content: text, usage, model: hostLlm.model }
 }
 

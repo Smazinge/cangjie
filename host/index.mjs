@@ -15,7 +15,7 @@ import { listDir, listRoots, probeDir } from './fsbrowse.mjs'
 import { distillAndDeliver, readSource } from './distill.mjs'
 import { listSkills, listTargets, removeTarget, saveTarget } from './targets.mjs'
 import { hasApiKey, hasYuanbaoCookie, resolveApiKey, setApiKey, setYuanbaoCookie } from './secrets.mjs'
-import { attachHostLlm, hostLlmInfo, testConnection } from './llm.mjs'
+import { attachHostLlm, hostLlmInfo, probeHostStream, testConnection } from './llm.mjs'
 import { checkDeps, isAudioVideo, jobStatus, recentJobs, startBatch, startJob } from './transcribe.mjs'
 import { envJob, installEnv, probeEnv } from './env.mjs'
 import { checkUpstream, isStale, readCache } from './upstream.mjs'
@@ -146,6 +146,7 @@ const OPS = {
   },
   'model.test': async (p) => testConnection({ baseUrl: p?.baseUrl, model: p?.model, apiKey: p?.apiKey, mode: p?.mode }),
   'model.host': async () => hostLlmInfo(),
+  'model.hostProbe': async () => probeHostStream(),
   // 视频号 Cookie：只进不出，读接口只回「是否已配置」。
   'yuanbao.writeCookie': async (p) => {
     const r = await setYuanbaoCookie(p?.cookie === '' ? undefined : (p?.cookie ?? undefined))
