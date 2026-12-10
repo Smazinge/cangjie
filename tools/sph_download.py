@@ -13,7 +13,9 @@
 
 用法：
   python sph_download.py "<sph链接>" "<输出目录>" [--mode builtin|external]
-      [--cookie "hy_user=...; hy_token=..."] [--endpoint "http://127.0.0.1:8051/api/v1/parse"]
+      [--cookie "hy_user=...; hy_token=..."] [--endpoint "主地址,备地址"]
+
+外部模式支持主/备两个接口（逗号分隔）：先试主，失败自动切备，全失败才报错。
 
 输出（stdout 最后一行 JSON）：
   {"ok": true, "file": "绝对路径", "title": "...", "author": "...", "bytes": 123}
@@ -131,24 +133,41 @@ def parse_builtin(session, url, cookie):
         raise SphError("元宝解析失败：%s" % str(exc)[:300])
 
 
-def parse_external(session, url, endpoint):
-    """外部模式：调本地解析服务拿直链。响应兼容 media-parser 的 data.video_url。"""
-    if not endpoint:
-        raise SphError("外部解析模式需要先在设置里填「视频号解析接口」地址（例如 http://127.0.0.1:8051/api/v1/parse）")
+def _parse_external_one(session, url, endpoint):
+    """调单个外部解析服务拿直链。响应兼容 media-parser 的 data.video_url。"""
     sep = "&" if "?" in endpoint else "?"
     target = "%s%surl=%s" % (endpoint, sep, urllib.parse.quote(url, safe=""))
     r = session.get(target, headers={"User-Agent": UA, "Accept": "application/json"}, timeout=120)
     if r.status_code != 200:
-        raise SphError("外部解析服务返回 HTTP %s：%s" % (r.status_code, r.text[:200]))
+        raise SphError("HTTP %s：%s" % (r.status_code, r.text[:150]))
     data = r.json()
     node = (data.get("data") if isinstance(data.get("data"), dict) else None) or data
     video_url = node.get("video_url") or node.get("url")
     if not video_url:
         images = node.get("image_list") or []
-        raise SphError("外部解析服务没返回视频直链（可能是图文，图片 %d 张）" % len(images))
+        raise SphError("没返回视频直链（可能是图文，图片 %d 张）" % len(images))
     title = node.get("title") or ""
     author = (node.get("author") or {}).get("nickname") if isinstance(node.get("author"), dict) else ""
     return {"video_url": video_url, "title": title, "author": author or "", "description": ""}
+
+
+def parse_external(session, url, endpoints):
+    """外部模式：主/备两个接口（逗号分隔），主失败自动切备，都失败才抛。"""
+    candidates = [e.strip() for e in re.split(r"[,，]", endpoints or "") if e.strip()]
+    if not candidates:
+        raise SphError("外部解析模式需要先在设置里填「视频号解析接口」地址（主地址，可再填备地址，逗号分隔）")
+    errors = []
+    for i, endpoint in enumerate(candidates):
+        try:
+            info = _parse_external_one(session, url, endpoint)
+            info["resolver"] = endpoint
+            emit({"event": "resolver", "index": i + 1, "endpoint": endpoint, "ok": True})
+            return info
+        except Exception as exc:
+            msg = str(exc)[:200]
+            errors.append("%s → %s" % (endpoint, msg))
+            emit({"event": "resolver", "index": i + 1, "endpoint": endpoint, "ok": False, "error": msg})
+    raise SphError("主/备解析接口都失败：" + "；".join(errors))
 
 
 def normalize(result):
@@ -188,7 +207,7 @@ def arg(name, default=""):
 
 def main():
     if len(sys.argv) < 3:
-        emit({"ok": False, "error": "用法：sph_download.py <sph链接> <输出目录> [--mode builtin|external] [--cookie ...] [--endpoint ...]"})
+        emit({"ok": False, "error": "用法：sph_download.py <sph链接> <输出目录> [--mode builtin|external] [--cookie ...] [--endpoint 主地址,备地址]"})
         return
     url, outdir = sys.argv[1], sys.argv[2]
     mode = arg("--mode", "builtin") or "builtin"

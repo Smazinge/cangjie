@@ -236,8 +236,9 @@ window.__ModuleLoader__.load({
       'sph.mode': '解析方式',
       'sph.modeBuiltin': '内置元宝（默认，需 Cookie）',
       'sph.modeExternal': '外部解析服务（备用，元宝停用时用）',
-      'sph.endpoint': '外部解析接口地址',
-      'sph.endpointHint': '自建 media-parser 等服务：http://127.0.0.1:8051/api/v1/parse。元宝停用时改这里即可，其余不用动。',
+      'sph.endpoint': '主解析接口',
+      'sph.endpointBackup': '备用解析接口',
+      'sph.endpointHint': '自建 media-parser 等服务：http://127.0.0.1:8051/api/v1/parse。主接口失败会自动切备用接口，两个都填更保险。',
       'sph.batch': '本地素材批量转写（备用）',
       'sph.batchDesc': '不依赖任何外部服务：把视频号录屏/录音放进一个目录，一键把里面所有音视频都转成逐字稿。',
       'sph.batchDir': '素材目录',
@@ -455,8 +456,9 @@ window.__ModuleLoader__.load({
       'sph.mode': 'Resolver',
       'sph.modeBuiltin': 'Built-in Yuanbao (default, needs Cookie)',
       'sph.modeExternal': 'External resolver (fallback if Yuanbao stops)',
-      'sph.endpoint': 'External resolver URL',
-      'sph.endpointHint': 'Self-hosted media-parser etc: http://127.0.0.1:8051/api/v1/parse. If Yuanbao shuts down, change only this.',
+      'sph.endpoint': 'Primary resolver URL',
+      'sph.endpointBackup': 'Backup resolver URL',
+      'sph.endpointHint': 'Self-hosted media-parser etc: http://127.0.0.1:8051/api/v1/parse. If the primary fails, the backup is tried automatically; fill both for safety.',
       'sph.batch': 'Batch transcribe local files (fallback)',
       'sph.batchDesc': 'No external service: put your screen recordings/audio in a folder and transcribe them all in one click.',
       'sph.batchDir': 'Material folder',
@@ -693,6 +695,7 @@ window.__ModuleLoader__.load({
         ffmpegSource: '',
         sphMode: 'builtin',
         sphEndpoint: '',
+        sphEndpointBackup: '',
         timeoutSeconds: 600,
       })
       const [saved, setSaved] = React.useState(null)
@@ -755,6 +758,7 @@ window.__ModuleLoader__.load({
             ffmpegSource: data.settings.ffmpegSource || '',
             sphMode: data.settings.sphMode || 'builtin',
             sphEndpoint: data.settings.sphEndpoint || '',
+            sphEndpointBackup: data.settings.sphEndpointBackup || '',
             timeoutSeconds: data.settings.timeoutSeconds ?? 600,
             checkUpdates: data.settings.checkUpdates !== false,
           })
@@ -852,6 +856,7 @@ window.__ModuleLoader__.load({
             ffmpegSource: form.ffmpegSource,
             sphMode: form.sphMode,
             sphEndpoint: form.sphEndpoint,
+            sphEndpointBackup: form.sphEndpointBackup,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
             modelBaseUrl: dist.baseUrl,
@@ -901,6 +906,7 @@ window.__ModuleLoader__.load({
             ffmpegSource: form.ffmpegSource,
             sphMode: form.sphMode,
             sphEndpoint: form.sphEndpoint,
+            sphEndpointBackup: form.sphEndpointBackup,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
             modelBaseUrl: dist.baseUrl,
@@ -2016,6 +2022,22 @@ window.__ModuleLoader__.load({
                   value: form.sphEndpoint,
                   placeholder: 'http://127.0.0.1:8051/api/v1/parse',
                   onChange: (e) => setForm({ ...form, sphEndpoint: e.target.value }),
+                }),
+              ),
+            )
+          : null,
+        form.sphMode === 'external'
+          ? h(
+              'div',
+              { style: S.row },
+              h(
+                Field,
+                { label: t['sph.endpointBackup'] },
+                h('input', {
+                  style: S.input,
+                  value: form.sphEndpointBackup,
+                  placeholder: 'http://127.0.0.1:8052/api/v1/parse',
+                  onChange: (e) => setForm({ ...form, sphEndpointBackup: e.target.value }),
                 }),
               ),
             )

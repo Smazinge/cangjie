@@ -61,17 +61,36 @@ async function downloadSph(url, pythonPath, onProgress) {
   await mkdir(DOWNLOAD_DIR, { recursive: true })
   const settings = await loadSettings()
   const mode = settings.sphMode === 'external' ? 'external' : 'builtin'
-  const endpoint = settings.sphEndpoint || process.env.CANGJIE_SPH_ENDPOINT || ''
+  const primary = settings.sphEndpoint || process.env.CANGJIE_SPH_ENDPOINT || ''
+  const backup = settings.sphEndpointBackup || process.env.CANGJIE_SPH_ENDPOINT_BACKUP || ''
+  const endpoint = [primary, backup].filter(Boolean).join(',')
   const args = [script, url, DOWNLOAD_DIR, '--mode', mode]
   if (mode === 'builtin' && cookie) args.push('--cookie', cookie)
   if (mode === 'external' && endpoint) args.push('--endpoint', endpoint)
   const r = await runStreaming(pythonPath, args, {
     timeoutSeconds: 1800,
-    onOutput: (out, err) => onProgress?.(`${tailLine(err) || tailLine(out)}`, null),
+    onOutput: (out, err) => {
+      // 脚本会逐行 emit resolver 事件：主接口成功/失败、切备接口
+      for (const line of String(out).split(/\r?\n/)) {
+        if (!line.trim().startsWith('{')) continue
+        try {
+          const ev = JSON.parse(line.trim())
+          if (ev.event === 'resolver') {
+            onProgress?.(`解析接口 ${ev.index}${ev.ok ? ' 成功' : ` 失败：${ev.error || ''}，尝试下一个`}`, null)
+          }
+        } catch { /* 非 JSON 行 */ }
+      }
+      onProgress?.(`${tailLine(err) || tailLine(out)}`, null)
+    },
   })
-  const last = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).reverse().find((l) => l.startsWith('{'))
+  const lines = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).filter((l) => l.startsWith('{'))
   let parsed = null
-  try { parsed = last ? JSON.parse(last) : null } catch { /* 非 JSON 行 */ }
+  for (const line of lines.reverse()) {
+    try {
+      const obj = JSON.parse(line)
+      if ('ok' in obj) { parsed = obj; break }
+    } catch { /* 非 JSON 行 */ }
+  }
   if (parsed && parsed.ok && parsed.file && existsSync(parsed.file)) {
     onProgress?.(`已下载视频号：${parsed.title || basename(parsed.file)}`, parsed.file)
     return parsed.file
