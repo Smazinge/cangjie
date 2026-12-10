@@ -229,6 +229,9 @@ window.__ModuleLoader__.load({
       'sph.desc': '贴 weixin.qq.com/sph/… 链接要用元宝 Cookie 换视频直链。登录 https://yuanbao.tencent.com → F12 → Application → Cookies，取 hy_user 与 hy_token 两项，拼成 hy_user=值; hy_token=值 填进去（建议用闲置小号）。Cookie 只存本机密钥文件，界面不回显。',
       'sph.configured': '已配置 Cookie（可直接使用视频号链接）',
       'sph.notConfigured': '未配置：视频号链接会解析失败，其他平台不受影响',
+      'sph.user': 'hy_user',
+      'sph.token': 'hy_token',
+      'sph.needOne': '至少填写 hy_user 或 hy_token 中的一项',
       'sph.save': '保存 Cookie',
       'sph.clear': '清除',
       'sph.saved': 'Cookie 已保存（不回显）',
@@ -449,6 +452,9 @@ window.__ModuleLoader__.load({
       'sph.desc': 'weixin.qq.com/sph/… links need a Yuanbao cookie to resolve the video. Log into https://yuanbao.tencent.com → F12 → Application → Cookies, take hy_user and hy_token, and enter them as hy_user=VALUE; hy_token=VALUE (use a spare account). The cookie stays in the local secrets file and is never echoed back.',
       'sph.configured': 'Cookie configured (Channels links ready)',
       'sph.notConfigured': 'Not configured: Channels links will fail; other sites are unaffected',
+      'sph.user': 'hy_user',
+      'sph.token': 'hy_token',
+      'sph.needOne': 'Fill in at least hy_user or hy_token',
       'sph.save': 'Save cookie',
       'sph.clear': 'Clear',
       'sph.saved': 'Cookie saved (not echoed)',
@@ -706,7 +712,8 @@ window.__ModuleLoader__.load({
       const [envProbe, setEnvProbe] = React.useState(null)
       const [envJobState, setEnvJobState] = React.useState(null)
       const [envModel, setEnvModel] = React.useState('medium')
-      const [sphCookie, setSphCookie] = React.useState('')
+      const [sphUser, setSphUser] = React.useState('')
+      const [sphToken, setSphToken] = React.useState('')
       const [sphConfigured, setSphConfigured] = React.useState(false)
       const [batchDir, setBatchDir] = React.useState('')
       const [batchResult, setBatchResult] = React.useState(null)
@@ -919,12 +926,18 @@ window.__ModuleLoader__.load({
           setEnvJobState(r.job)
         })
 
-      // 视频号 Cookie：只写不读，输入框留空=不改；保存后只回「是否已配置」
+      // 视频号 Cookie：两个输入框分别填 hy_user / hy_token，保存时拼成标准 Cookie。
+      // 只写不读，保存后只回「是否已配置」，明文不回显。
       const saveSphCookie = () =>
         guard('sphsave', async () => {
-          const r = await rpc('yuanbao.writeCookie', { cookie: sphCookie })
+          const user = sphUser.trim()
+          const token = sphToken.trim()
+          if (!user && !token) throw new Error(t['sph.needOne'])
+          const cookie = `hy_user=${user}; hy_token=${token}`
+          const r = await rpc('yuanbao.writeCookie', { cookie })
           setSphConfigured(r.configured)
-          setSphCookie('')
+          setSphUser('')
+          setSphToken('')
           setNotice({ kind: 'ok', text: t['sph.saved'] })
         })
       const clearSphCookie = () =>
@@ -1972,13 +1985,24 @@ window.__ModuleLoader__.load({
           { style: S.row },
           h(
             Field,
-            { label: t['sph.save'], hint: t['sph.desc'] },
+            { label: t['sph.user'], hint: t['sph.desc'] },
             h('input', {
               style: S.input,
               type: 'password',
-              value: sphCookie,
-              placeholder: 'hy_user=…; hy_token=…',
-              onChange: (e) => setSphCookie(e.target.value),
+              value: sphUser,
+              placeholder: 'hy_user 的值',
+              onChange: (e) => setSphUser(e.target.value),
+            }),
+          ),
+          h(
+            Field,
+            { label: t['sph.token'] },
+            h('input', {
+              style: S.input,
+              type: 'password',
+              value: sphToken,
+              placeholder: 'hy_token 的值',
+              onChange: (e) => setSphToken(e.target.value),
             }),
           ),
         ),
@@ -1987,7 +2011,7 @@ window.__ModuleLoader__.load({
           { style: S.row },
           h(
             Btn,
-            { variant: 'primary', onClick: saveSphCookie, disabled: busy !== '' || !sphCookie.trim() },
+            { variant: 'primary', onClick: saveSphCookie, disabled: busy !== '' || (!sphUser.trim() && !sphToken.trim()) },
             t['sph.save'],
           ),
           h(Btn, { onClick: clearSphCookie, disabled: busy !== '' || !sphConfigured }, t['sph.clear']),
