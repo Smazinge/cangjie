@@ -52,6 +52,8 @@ export function defaultSettings() {
     // 激活时是否去 GitHub 比对上游版本（只提示，不覆盖）。关掉就完全不发网络请求。
     checkUpdates: true,
     // 蒸馏用的模型：OpenAI 兼容地址 + 模型名。密钥另存 secrets.json，不在这里。
+    // llmMode: host=复用 DSH 宿主当前模型（默认，不用配密钥）；direct=直连下面的地址。
+    llmMode: 'host',
     modelBaseUrl: 'https://api.deepseek.com/v1',
     modelName: 'deepseek-chat',
     // 额外请求头（中转站常要渠道 ID 之类）。存 { 头名: 值 }，不存密钥。
@@ -114,6 +116,7 @@ export function normalizeSettings(input, base = defaultSettings()) {
     next.timeoutSeconds = Math.max(30, Math.min(3600, Math.round(input.timeoutSeconds)))
   }
   if (typeof input?.checkUpdates === 'boolean') next.checkUpdates = input.checkUpdates
+  if (input?.llmMode === 'host' || input?.llmMode === 'direct') next.llmMode = input.llmMode
   const baseUrl = clean(input?.modelBaseUrl)
   if (baseUrl) next.modelBaseUrl = baseUrl.replace(/\/+$/, '')
   const modelName = clean(input?.modelName)

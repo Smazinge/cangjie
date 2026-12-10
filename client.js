@@ -122,6 +122,12 @@ window.__ModuleLoader__.load({
       'tr.downloading': '下载视频中，可以先去忙别的，页面会自动刷新',
       'dist.title': '蒸馏投递',
       'dist.desc': '选一份资料，蒸馏出「开头」和「问题」，直接写进目标技能的工作区，以后那个技能就能调用。写盘前自动备份，重复问题自动跳过。',
+      'dist.llmMode': '模型来源',
+      'dist.modeHost': '复用 DSH 宿主模型（推荐，不用配密钥）',
+      'dist.modeDirect': '直连接口（自己填地址和密钥）',
+      'dist.hostOk': '宿主模型可用',
+      'dist.hostUnavailable': '宿主模型不可用（需重启 DSH 让插件接入 ctx.llm）',
+      'dist.hostSwitchHint': '切换模型来源后点「保存设置」生效。',
       'dist.modelTitle': '模型连接',
       'dist.baseUrl': '接口地址',
       'dist.baseUrlHint': 'OpenAI 兼容，填到 /v1 即可',
@@ -345,6 +351,12 @@ window.__ModuleLoader__.load({
       'tr.downloading': 'Downloading the video — you can leave this page, it refreshes itself',
       'dist.title': 'Distill and deliver',
       'dist.desc': 'Pick a source, distill its openings and questions, and write them into the target skill’s workspace so that skill can use them later. Files are backed up first; duplicates are skipped.',
+      'dist.llmMode': 'Model source',
+      'dist.modeHost': 'Reuse DSH host model (recommended, no key needed)',
+      'dist.modeDirect': 'Direct endpoint (enter URL and key yourself)',
+      'dist.hostOk': 'Host model available',
+      'dist.hostUnavailable': 'Host model unavailable (restart DSH so the plugin can attach to ctx.llm)',
+      'dist.hostSwitchHint': 'Switch the source, then click Save settings to apply.',
       'dist.modelTitle': 'Model connection',
       'dist.baseUrl': 'Endpoint',
       'dist.baseUrlHint': 'OpenAI-compatible; up to /v1 is enough',
@@ -727,7 +739,7 @@ window.__ModuleLoader__.load({
       const [upstream, setUpstream] = React.useState(null)
       const [browse, setBrowse] = React.useState(null) // { field, listing, loading, error }
       const [dist, setDist] = React.useState({
-        baseUrl: '', model: '', apiKey: '', keyConfigured: false, keySource: '', headersText: '',
+        llmMode: 'host', hostModel: null, baseUrl: '', model: '', apiKey: '', keyConfigured: false, keySource: '', headersText: '',
         targets: [], targetId: '', source: '', title: '',
         testing: false, testResult: null, running: false, result: null, peek: null,
         msg: null,
@@ -750,6 +762,8 @@ window.__ModuleLoader__.load({
             headersText: Object.entries(data.settings.modelHeaders || {})
               .map(([k, v]) => `${k}: ${v}`)
               .join('\n'),
+            llmMode: data.settings.llmMode || 'host',
+            hostModel: data.hostModel || null,
             keyConfigured: data.model?.configured === true,
             keySource: data.model?.keySource || '',
           }))
@@ -866,6 +880,7 @@ window.__ModuleLoader__.load({
             sphEndpointBackup: form.sphEndpointBackup,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
+            llmMode: dist.llmMode,
             modelBaseUrl: dist.baseUrl,
             modelName: dist.model,
             modelHeaders: dist.headersText,
@@ -916,6 +931,7 @@ window.__ModuleLoader__.load({
             sphEndpointBackup: form.sphEndpointBackup,
             timeoutSeconds: Number(form.timeoutSeconds),
             checkUpdates: form.checkUpdates,
+            llmMode: dist.llmMode,
             modelBaseUrl: dist.baseUrl,
             modelName: dist.model,
             modelHeaders: dist.headersText,
@@ -1064,6 +1080,7 @@ window.__ModuleLoader__.load({
           dset({ msg: { ok: true, text: t['dist.saving'] } })
           try {
             await rpc('settings.write', {
+              llmMode: dist.llmMode,
               modelBaseUrl: dist.baseUrl,
               modelName: dist.model,
               modelHeaders: dist.headersText,
@@ -1105,7 +1122,7 @@ window.__ModuleLoader__.load({
           try {
             const r = await rpc(
               'model.test',
-              { baseUrl: dist.baseUrl, model: dist.model, apiKey: dist.apiKey.trim() || undefined },
+              { mode: dist.llmMode, baseUrl: dist.baseUrl, model: dist.model, apiKey: dist.apiKey.trim() || undefined },
               90000,
             )
             const line = `${r.model} · ${r.elapsedMs}ms · ${r.reply}`
@@ -1366,64 +1383,102 @@ window.__ModuleLoader__.load({
         h('div', { style: S.desc }, t['dist.desc']),
 
         h('div', { style: S.subTitle }, t['dist.modelTitle']),
+        // 模型来源：默认复用宿主，切到直连才显示地址/密钥
         h(
           'div',
           { style: S.row },
           h(
             Field,
-            { label: t['dist.baseUrl'], hint: t['dist.baseUrlHint'] },
-            h('input', {
-              style: S.input,
-              value: dist.baseUrl,
-              placeholder: 'https://api.deepseek.com/v1',
-              onChange: (e) => dset({ baseUrl: e.target.value }),
-            }),
-          ),
-          h(
-            Field,
-            { label: t['dist.model'] },
-            h('input', {
-              style: S.input,
-              value: dist.model,
-              placeholder: 'deepseek-chat',
-              onChange: (e) => dset({ model: e.target.value }),
-            }),
-          ),
-        ),
-        h(
-          'div',
-          { style: S.row },
-          h(
-            Field,
-            { label: t['dist.apiKey'], hint: t['dist.apiKeyHint'] },
-            h('input', {
-              style: S.input,
-              type: 'password',
-              value: dist.apiKey,
-              placeholder: dist.keyConfigured ? t['dist.keySet'] : t['dist.keyUnset'],
-              onChange: (e) => dset({ apiKey: e.target.value }),
-            }),
+            { label: t['dist.llmMode'], hint: t['dist.hostSwitchHint'] },
+            h(
+              'select',
+              {
+                style: S.select,
+                value: dist.llmMode,
+                onChange: (e) => dset({ llmMode: e.target.value, msg: null, testResult: null }),
+              },
+              h('option', { value: 'host' }, t['dist.modeHost']),
+              h('option', { value: 'direct' }, t['dist.modeDirect']),
+            ),
           ),
           h(
             'div',
             { style: { ...S.row, alignSelf: 'flex-end', paddingBottom: 2 } },
-            h(Btn, { onClick: saveKey, disabled: busy !== '' }, t['dist.keySave']),
-            dist.keyConfigured
-              ? h(Btn, { onClick: clearKey, disabled: busy !== '' }, t['dist.keyClear'])
-              : null,
             h(Btn, { onClick: testModel, disabled: busy !== '' }, dist.testing ? t['dist.testing'] : t['dist.test']),
           ),
         ),
-        h(
-          Field,
-          { label: t['dist.headers'], hint: t['dist.headersHint'] },
-          h('textarea', {
-            style: { ...S.input, minHeight: 54, fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 },
-            value: dist.headersText,
-            placeholder: 'X-Channel-Id: your-channel\nX-Custom-Header: value',
-            onChange: (e) => dset({ headersText: e.target.value, msg: null }),
-          }),
-        ),
+        dist.llmMode === 'host'
+          ? h(
+              'div',
+              { style: dist.hostModel?.available ? S.ok : S.err },
+              dist.hostModel?.available
+                ? `✔ ${t['dist.hostOk']}：${dist.hostModel.provider} / ${dist.hostModel.model}`
+                : t['dist.hostUnavailable'],
+            )
+          : null,
+        dist.llmMode === 'direct'
+          ? h(
+              'div',
+              null,
+              h(
+                'div',
+                { style: S.row },
+                h(
+                  Field,
+                  { label: t['dist.baseUrl'], hint: t['dist.baseUrlHint'] },
+                  h('input', {
+                    style: S.input,
+                    value: dist.baseUrl,
+                    placeholder: 'https://api.deepseek.com/v1',
+                    onChange: (e) => dset({ baseUrl: e.target.value }),
+                  }),
+                ),
+                h(
+                  Field,
+                  { label: t['dist.model'] },
+                  h('input', {
+                    style: S.input,
+                    value: dist.model,
+                    placeholder: 'deepseek-chat',
+                    onChange: (e) => dset({ model: e.target.value }),
+                  }),
+                ),
+              ),
+              h(
+                'div',
+                { style: S.row },
+                h(
+                  Field,
+                  { label: t['dist.apiKey'], hint: t['dist.apiKeyHint'] },
+                  h('input', {
+                    style: S.input,
+                    type: 'password',
+                    value: dist.apiKey,
+                    placeholder: dist.keyConfigured ? t['dist.keySet'] : t['dist.keyUnset'],
+                    onChange: (e) => dset({ apiKey: e.target.value }),
+                  }),
+                ),
+                h(
+                  'div',
+                  { style: { ...S.row, alignSelf: 'flex-end', paddingBottom: 2 } },
+                  h(Btn, { onClick: saveKey, disabled: busy !== '' }, t['dist.keySave']),
+                  dist.keyConfigured
+                    ? h(Btn, { onClick: clearKey, disabled: busy !== '' }, t['dist.keyClear'])
+                    : null,
+                ),
+              ),
+              h(
+                Field,
+                { label: t['dist.headers'], hint: t['dist.headersHint'] },
+                h('textarea', {
+                  style: { ...S.input, minHeight: 54, fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 },
+                  value: dist.headersText,
+                  placeholder: 'X-Channel-Id: your-channel\nX-Custom-Header: value',
+                  onChange: (e) => dset({ headersText: e.target.value, msg: null }),
+                }),
+              ),
+            )
+          : null,
         dist.msg
           ? h('div', { style: dist.msg.ok ? S.ok : S.err }, dist.msg.text)
           : null,

@@ -11,6 +11,58 @@ import { resolveApiKey, keySourceLabel } from './secrets.mjs'
 
 const TIMEOUT_MS = 180000
 
+/**
+ * 宿主模型路由：由 index.mjs 在 apply 时注入 ctx.llm 与当前默认选择。
+ * 设了就走 DSH 宿主正在用的模型，不配地址与密钥。
+ */
+let hostLlm = null
+
+/** 由宿主入口注册；传 null 表示当前没有可用的宿主路由。 */
+export function attachHostLlm(binding) {
+  hostLlm = binding
+}
+
+/** 当前是否可用宿主模型（面板显示用）。 */
+export function hostLlmInfo() {
+  if (!hostLlm) return { available: false, provider: '', model: '' }
+  return {
+    available: true,
+    provider: String(hostLlm.provider || ''),
+    model: String(hostLlm.model || ''),
+  }
+}
+
+/**
+ * 走宿主路由发一次补全：把 messages 折成 system + user 交给 ctx.llm.stream。
+ * 只取文本增量与 usage，不碰工具调用；JSON 要求由提示词约束（宿主路由
+ * 不支持 response_format 透传，靠 prompt 兜）。
+ */
+async function chatViaHost(messages, opts) {
+  if (!hostLlm) throw new Error('宿主模型不可用：插件没拿到 ctx.llm（需重启 DSH 让宿主重新加载）')
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n')
+  const rest = messages.filter((m) => m.role !== 'system')
+  const params = {
+    provider: hostLlm.provider,
+    model: hostLlm.model,
+    messages: rest.map((m) => ({ role: m.role, content: m.content })),
+    temperature: opts.temperature ?? 0.2,
+    ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
+  }
+  if (system) params.system = system
+
+  let text = ''
+  let usage = null
+  let reason = ''
+  const stream = hostLlm.llm.stream(params)
+  for await (const chunk of stream) {
+    if (chunk.type === 'text-delta') text += chunk.text
+    else if (chunk.type === 'usage') usage = chunk.usage
+    else if (chunk.type === 'finish') reason = chunk.reason
+  }
+  if (!text.trim()) throw new Error(`宿主模型没有返回内容（finish=${reason || '未知'}）`)
+  return { content: text, usage, model: hostLlm.model }
+}
+
 function endpoint(baseUrl, path) {
   const base = String(baseUrl || '').trim().replace(/\/+$/, '')
   if (!base) throw new Error('还没填模型接口地址')
@@ -92,6 +144,24 @@ async function postJson(url, body, apiKey, timeoutMs = TIMEOUT_MS, extraHeaders 
 /** 测连接：发一条最小请求，确认地址/密钥/模型三者都对得上。 */
 export async function testConnection(overrides = {}) {
   const settings = await loadSettings()
+  const mode = overrides.mode ?? settings.llmMode ?? 'host'
+
+  // 宿主模式：发一条最小请求，验证 ctx.llm 路由真的能出字
+  if (mode === 'host') {
+    const startedAt = Date.now()
+    const info = hostLlmInfo()
+    if (!info.available) throw new Error('宿主模型不可用：插件没拿到 ctx.llm（需重启 DSH）')
+    const r = await chatViaHost([{ role: 'user', content: '只回两个字：可用' }], { temperature: 0, maxTokens: 32 })
+    return {
+      ok: true,
+      url: `host:${info.provider}/${info.model}`,
+      model: r.model,
+      keySource: 'DSH 宿主模型',
+      reply: String(r.content).trim().slice(0, 60),
+      elapsedMs: Date.now() - startedAt,
+    }
+  }
+
   const baseUrl = overrides.baseUrl ?? settings.modelBaseUrl
   const model = overrides.model ?? settings.modelName
   const resolved = overrides.apiKey
@@ -129,6 +199,11 @@ export async function testConnection(overrides = {}) {
 /** 发一次 chat 补全，返回纯文本。 */
 export async function chat(messages, opts = {}) {
   const settings = await loadSettings()
+  const mode = opts.mode ?? settings.llmMode ?? 'host'
+
+  // 复用宿主模型：不读密钥、不碰地址
+  if (mode === 'host') return chatViaHost(messages, opts)
+
   const baseUrl = opts.baseUrl ?? settings.modelBaseUrl
   const model = opts.model ?? settings.modelName
   const resolved = await resolveApiKey()

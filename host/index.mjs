@@ -15,7 +15,7 @@ import { listDir, listRoots, probeDir } from './fsbrowse.mjs'
 import { distillAndDeliver, readSource } from './distill.mjs'
 import { listSkills, listTargets, removeTarget, saveTarget } from './targets.mjs'
 import { hasApiKey, hasYuanbaoCookie, resolveApiKey, setApiKey, setYuanbaoCookie } from './secrets.mjs'
-import { testConnection } from './llm.mjs'
+import { attachHostLlm, hostLlmInfo, testConnection } from './llm.mjs'
 import { checkDeps, isAudioVideo, jobStatus, recentJobs, startBatch, startJob } from './transcribe.mjs'
 import { envJob, installEnv, probeEnv } from './env.mjs'
 import { checkUpstream, isStale, readCache } from './upstream.mjs'
@@ -118,6 +118,7 @@ const OPS = {
         keySource: (await resolveApiKey()).source,
       },
       yuanbao: { configured: await hasYuanbaoCookie() },
+      hostModel: hostLlmInfo(),
     }
   },
   'settings.write': async (p) => persistSettings(hostCtx, p),
@@ -143,7 +144,8 @@ const OPS = {
     await setApiKey(null)
     return { configured: await hasApiKey(), keySource: (await resolveApiKey()).source }
   },
-  'model.test': async (p) => testConnection({ baseUrl: p?.baseUrl, model: p?.model, apiKey: p?.apiKey }),
+  'model.test': async (p) => testConnection({ baseUrl: p?.baseUrl, model: p?.model, apiKey: p?.apiKey, mode: p?.mode }),
+  'model.host': async () => hostLlmInfo(),
   // 视频号 Cookie：只进不出，读接口只回「是否已配置」。
   'yuanbao.writeCookie': async (p) => {
     const r = await setYuanbaoCookie(p?.cookie === '' ? undefined : (p?.cookie ?? undefined))
@@ -342,6 +344,21 @@ export async function apply(ctx) {
 
   ctx.inject(['skills'], (scope) => {
     scope.effect(() => scope.skills.registerProvider(() => createProvider()), 'cangjie: skill provider')
+  })
+
+  // 复用 DSH 宿主模型：拿到 ctx.llm 与当前默认 provider/model，蒸馏就不必另配地址和密钥。
+  // 拿不到也不报错——面板会显示「宿主模型不可用」，仍可用直连模式。
+  ctx.inject(['llm', 'agentDefaultModel'], (scope) => {
+    scope.effect(() => {
+      try {
+        const selection = scope.agentDefaultModel.currentSelection()
+        attachHostLlm({ llm: scope.llm, provider: selection.provider, model: selection.model })
+      } catch (err) {
+        console.warn('[cangjie] 宿主模型接入失败（可用直连模式）:', err?.message || err)
+        attachHostLlm(null)
+      }
+      return () => attachHostLlm(null)
+    }, 'cangjie: host model bridge')
   })
 
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: PREFIX, handler: rpcHandler }), 'cangjie: rpc routes')
