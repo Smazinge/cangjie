@@ -28,7 +28,7 @@ export async function probeHostStream() {
   const out = []
   const stream = hostLlm.llm.stream({
     provider: hostLlm.provider, model: hostLlm.model,
-    messages: [{ role: 'user', content: '只回两个字：可用' }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: '只回两个字：可用' }] }],
     temperature: 0, maxTokens: 32,
   })
   let n = 0
