@@ -2143,7 +2143,7 @@ window.__ModuleLoader__.load({
             h('input', {
               style: S.input,
               value: batchDir,
-              placeholder: 'H:\\DSH\\space\\视频号素材',
+              placeholder: '例如 D:\\素材\\视频号',
               onChange: (e) => setBatchDir(e.target.value),
             }),
           ),
