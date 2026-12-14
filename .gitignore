@@ -31,3 +31,4 @@ CON
 # 本地编辑备份
 *.bak-*
 *.tgz
+.market/
