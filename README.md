@@ -143,3 +143,11 @@ node bundle/tools/sync-upstream.mjs --dry-run  # 只看差异，不写文件
 - 关闭插件后技能与面板一起消失；已生成的 `<DSH_HOME>/cangjie/` 数据保留。
 - 上游仓库更新不会自动同步，本插件内置的是打包时的快照（v2.5.0）。
 - 内置资产版权归上游仓库（MIT），许可证随包附在 `assets/cangjie/LICENSE`。
+
+## 许可与第三方
+
+本插件以 MIT 许可发布。
+
+`assets/cangjie/` 是上游项目 [kangarooking/cangjie](https://github.com/kangarooking/cangjie)
+的打包快照，同样以 MIT 许可分发，其原始版权声明保留在
+`assets/cangjie/LICENSE`。

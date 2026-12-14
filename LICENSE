@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This package bundles a snapshot of the upstream project
-https://github.com/kangarooking/cangjie (under assets/cangjie/), which is
-distributed under the MIT License. Its original copyright notice is retained
-in that directory. See assets/cangjie/LICENSE for details.
