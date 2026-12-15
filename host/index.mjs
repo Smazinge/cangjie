@@ -210,6 +210,22 @@ function isLoopback(req) {
   return /^(127(?:\.\d+){3}|localhost|::1)$/iu.test(bare.split('%')[0] ?? '')
 }
 
+/**
+ * 构造 connection.admit 读取的请求事实：headers、socket 与绝对 url。
+ * 与 DSH 宿主内部 webserver/authorize 传入的形状一致。
+ */
+function admissionFacts(req) {
+  const host = req.headers?.host ?? 'localhost'
+  const scheme = req.socket?.encrypted === true ? 'https' : 'http'
+  let url
+  try {
+    url = new URL(req.url ?? '/', `${scheme}://${host}`).href
+  } catch {
+    url = `${scheme}://localhost/`
+  }
+  return { method: req.method ?? 'GET', headers: req.headers ?? {}, socket: req.socket, url }
+}
+
 function writeJson(res, code, body) {
   const text = JSON.stringify(body)
   res.writeHead(code, {
@@ -234,7 +250,21 @@ async function readBody(req) {
 
 async function rpcHandler(req, res) {
   try {
-    if (!isLoopback(req)) return writeJson(res, 403, { ok: false, error: 'forbidden host' })
+    // 接入 DSH 宿主路由准入：Host/Origin 检查 + 浏览器登录态校验。
+    // 有 connection 服务时以它为准；旧宿主没有该服务时退回到本机检查。
+    // 注意 connection 服务是异步初始化的，必须每次请求时现取，不能挂载时缓存。
+    const connection = hostCtx?.get?.('connection')
+    if (connection && typeof connection.admit === 'function') {
+      const admission = connection.admit(admissionFacts(req))
+      if ('rejection' in admission) {
+        return writeJson(res, admission.rejection, {
+          ok: false,
+          error: admission.rejection === 401 ? 'unauthorized' : 'forbidden host',
+        })
+      }
+    } else if (!isLoopback(req)) {
+      return writeJson(res, 403, { ok: false, error: 'forbidden host' })
+    }
     if (req.headers?.[CLIENT_HEADER] !== '1') return writeJson(res, 403, { ok: false, error: 'missing client header' })
     if (req.method !== 'POST') return writeJson(res, 405, { ok: false, error: 'POST only' })
 
